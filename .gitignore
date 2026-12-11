@@ -1,0 +1,10 @@
+build/
+.cache/
+compile_commands.json
+.clangd
+.clangd.backup
+.clang-format
+.ccls-cache/
+docs/build.local.md
+docs/test.local.md
+docs/clang.local.md

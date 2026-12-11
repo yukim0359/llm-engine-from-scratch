@@ -1,0 +1,71 @@
+#pragma once
+
+#include <cuda_bf16.h>
+#include <cuda_fp16.h>
+
+#include <cstdint>
+#include <random>
+#include <stdexcept>
+#include <vector>
+
+#include "tensor.hpp"
+
+inline float to_f32(float v) {
+    return v;
+}
+
+inline float to_f32(__half v) {
+    return __half2float(v);
+}
+
+inline float to_f32(__nv_bfloat16 v) {
+    return __bfloat162float(v);
+}
+
+template <typename T>
+T from_f32(float v);
+
+template <>
+inline float from_f32<float>(float v) {
+    return v;
+}
+
+template <>
+inline __half from_f32<__half>(float v) {
+    return __float2half(v);
+}
+
+template <>
+inline __nv_bfloat16 from_f32<__nv_bfloat16>(float v) {
+    return __float2bfloat16(v);
+}
+
+template <typename T>
+std::vector<T> random_vector(size_t size, uint32_t seed) {
+    std::mt19937 rng(seed);
+    std::uniform_real_distribution<float> dist(-0.5f, 0.5f);
+
+    std::vector<T> values(size);
+    for (auto& v : values) {
+        v = from_f32<T>(dist(rng));
+    }
+    return values;
+}
+
+struct Tolerance {
+    double atol;
+    double rtol;
+};
+
+inline Tolerance tolerances(DType dtype) {
+    switch (dtype) {
+        case DType::FP32:
+            return {1e-5, 1e-5};
+        case DType::FP16:
+            return {1e-4, 1e-3};
+        case DType::BF16:
+            return {1e-3, 1e-2};
+        default:
+            throw std::invalid_argument("unsupported dtype");
+    }
+}
