@@ -4,7 +4,7 @@
 
 #include <stdexcept>
 
-#include "tensor.hpp"
+#include "types.hpp"
 
 inline cudaDataType_t to_cuda_dtype(DType dtype) {
     switch (dtype) {

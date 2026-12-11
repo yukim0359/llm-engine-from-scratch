@@ -7,7 +7,7 @@
 #include <cstddef>
 #include <unordered_map>
 
-#include "tensor.hpp"
+#include "types.hpp"
 
 struct GemmKey {
     int M = 0;

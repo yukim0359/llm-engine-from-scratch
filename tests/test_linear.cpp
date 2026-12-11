@@ -1,6 +1,5 @@
 #include <cuda_bf16.h>
 #include <cuda_fp16.h>
-#include <cuda_runtime.h>
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -8,8 +7,6 @@
 #include <stdexcept>
 #include <vector>
 
-#include "cuda_check.hpp"
-#include "cuda_context.hpp"
 #include "ops.hpp"
 #include "test_utils.hpp"
 
@@ -67,9 +64,6 @@ void run_case(const ShapeCase& shape, bool has_bias, uint32_t seed = 0) {
     }
 
     Tensor y = linear(x, w, has_bias ? &b : nullptr);
-
-    // TODO: drop once Tensor::to_host waits on the engine stream.
-    check_cuda(cudaStreamSynchronize(get_cuda_context().stream()), "stream sync");
 
     ASSERT_EQ(y.shape(), (std::vector<int64_t>{M, N}));
     ASSERT_EQ(y.dtype(), dtype);

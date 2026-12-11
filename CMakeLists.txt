@@ -19,7 +19,9 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 find_package(CUDAToolkit REQUIRED)
 
 add_library(engine
+  src/types.cu
   src/cuda_context.cu
+  src/storage.cu
   src/tensor.cu
   src/ops/linear.cu
 )

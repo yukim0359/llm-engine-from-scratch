@@ -26,3 +26,23 @@ TEST(TensorTest, InvalidDimension) {
     EXPECT_THROW(t.size(2), std::out_of_range);
     EXPECT_THROW(t.size(-1), std::out_of_range);
 }
+
+TEST(TensorTest, ShallowCopy) {
+    Tensor x({3, 4}, DType::FP32, Device::Cpu);
+    Tensor y = x;
+
+    EXPECT_EQ(x.data(), y.data());
+    EXPECT_EQ(x.shape(), y.shape());
+    EXPECT_EQ(x.numel(), y.numel());
+}
+
+TEST(TensorTest, SharedStorageLifetime) {
+    Tensor y;
+
+    {
+        auto x = Tensor::from_host({3}, std::vector<float>{1, 2, 3}, Device::Cpu);
+        y = x;
+    }
+
+    EXPECT_EQ(y.to_host<float>(), (std::vector<float>{1, 2, 3}));
+}

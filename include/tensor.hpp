@@ -6,17 +6,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <stdexcept>
 #include <utility>
 #include <vector>
 
-#include "cuda_check.hpp"
-
-enum class Device { Cpu, Cuda };
-
-enum class DType { FP32, FP16, BF16, INT32 };
-
-size_t dtype_nbytes(DType dtype);
+#include "storage.hpp"
+#include "types.hpp"
 
 template <typename T>
 struct DTypeTraits {
@@ -47,12 +43,12 @@ class Tensor {
 public:
     Tensor() = default;
     Tensor(std::vector<int64_t> shape, DType dtype, Device device);
-    ~Tensor();
 
-    Tensor(const Tensor&) = delete;
-    Tensor& operator=(const Tensor&) = delete;
+    Tensor(const Tensor&) = default;
+    Tensor& operator=(const Tensor& other);
     Tensor(Tensor&& other) noexcept;
     Tensor& operator=(Tensor&& other) noexcept;
+    ~Tensor() = default;
 
     template <typename T>
     static Tensor from_host(std::vector<int64_t> shape, const std::vector<T>& host, Device device);
@@ -60,8 +56,8 @@ public:
     template <typename T>
     std::vector<T> to_host() const;
 
-    void* data() noexcept { return data_; }
-    const void* data() const noexcept { return data_; }
+    void* data() noexcept { return storage_ ? storage_->data() : nullptr; }
+    const void* data() const noexcept { return storage_ ? storage_->data() : nullptr; }
 
     template <typename T>
     T* data();
@@ -70,19 +66,20 @@ public:
 
     const std::vector<int64_t>& shape() const noexcept { return shape_; }
     DType dtype() const noexcept { return dtype_; }
-    Device device() const noexcept { return device_; }
+    Device device() const noexcept { return storage_ ? storage_->device() : Device::Cpu; }
 
-    size_t numel() const;
+    size_t numel() const noexcept { return numel_; }
     size_t nbytes() const;
     int64_t size(int dim) const;
 
 private:
-    void release() noexcept;
+    static void copy_h2d(void* dst, const void* src, size_t nbytes);
+    static void copy_d2h(void* dst, const void* src, size_t nbytes);
 
-    void* data_ = nullptr;
+    std::shared_ptr<Storage> storage_;
     std::vector<int64_t> shape_;
     DType dtype_ = DType::FP32;
-    Device device_ = Device::Cpu;
+    size_t numel_ = 0;
 };
 
 template <typename T>
@@ -90,7 +87,7 @@ T* Tensor::data() {
     if (dtype_ != DTypeTraits<T>::value) {
         throw std::invalid_argument("dtype mismatch");
     }
-    return static_cast<T*>(data_);
+    return static_cast<T*>(data());
 }
 
 template <typename T>
@@ -98,7 +95,7 @@ const T* Tensor::data() const {
     if (dtype_ != DTypeTraits<T>::value) {
         throw std::invalid_argument("dtype mismatch");
     }
-    return static_cast<const T*>(data_);
+    return static_cast<const T*>(data());
 }
 
 template <typename T>
@@ -112,10 +109,9 @@ Tensor Tensor::from_host(std::vector<int64_t> shape, const std::vector<T>& host,
         return t;
     }
     if (device == Device::Cuda) {
-        check_cuda(cudaMemcpy(t.data_, host.data(), bytes, cudaMemcpyHostToDevice),
-                   "cudaMemcpy H2D");
+        copy_h2d(t.data(), host.data(), bytes);
     } else {
-        std::memcpy(t.data_, host.data(), bytes);
+        std::memcpy(t.data(), host.data(), bytes);
     }
     return t;
 }
@@ -129,11 +125,10 @@ std::vector<T> Tensor::to_host() const {
     if (host.empty()) {
         return host;
     }
-    if (device_ == Device::Cuda) {
-        check_cuda(cudaMemcpy(host.data(), data_, nbytes(), cudaMemcpyDeviceToHost),
-                   "cudaMemcpy D2H");
+    if (device() == Device::Cuda) {
+        copy_d2h(host.data(), data(), nbytes());
     } else {
-        std::memcpy(host.data(), data_, nbytes());
+        std::memcpy(host.data(), data(), nbytes());
     }
     return host;
 }

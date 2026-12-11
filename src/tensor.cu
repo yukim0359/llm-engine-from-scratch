@@ -1,32 +1,23 @@
-#include <cstdlib>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <utility>
 
 #include "cuda_check.hpp"
+#include "cuda_context.hpp"
+#include "storage.hpp"
 #include "tensor.hpp"
 
-size_t dtype_nbytes(DType dtype) {
-    switch (dtype) {
-        case DType::FP32:
-        case DType::INT32:
-            return 4;
-        case DType::FP16:
-        case DType::BF16:
-            return 2;
-    }
-    throw std::invalid_argument("unknown dtype");
-}
+namespace {
 
-// TODO: O(rank); could compute once in the constructor and cache.
-size_t Tensor::numel() const {
-    // TODO: empty shape means uninitialized/moved-from, not a scalar (numel=1).
-    if (shape_.empty()) {
+size_t compute_numel(const std::vector<int64_t>& shape) {
+    // Empty shape means uninitialized/default, not a scalar (numel=1).
+    if (shape.empty()) {
         return 0;
     }
 
     bool has_zero = false;
-    for (int64_t s : shape_) {
+    for (int64_t s : shape) {
         if (s < 0) {
             throw std::invalid_argument("negative tensor dimension");
         }
@@ -38,7 +29,7 @@ size_t Tensor::numel() const {
     }
 
     size_t n = 1;
-    for (int64_t s : shape_) {
+    for (int64_t s : shape) {
         if (n > std::numeric_limits<size_t>::max() / static_cast<size_t>(s)) {
             throw std::overflow_error("tensor size overflow");
         }
@@ -47,8 +38,10 @@ size_t Tensor::numel() const {
     return n;
 }
 
+}  // namespace
+
 size_t Tensor::nbytes() const {
-    const size_t n = numel();
+    const size_t n = numel_;
     const size_t elem_size = dtype_nbytes(dtype_);
 
     if (n > std::numeric_limits<size_t>::max() / elem_size) {
@@ -66,55 +59,48 @@ int64_t Tensor::size(int dim) const {
 }
 
 Tensor::Tensor(std::vector<int64_t> shape, DType dtype, Device device)
-    : shape_(std::move(shape)), dtype_(dtype), device_(device) {
-    const size_t bytes = nbytes();
-    if (bytes == 0) {
-        return;
-    }
-    if (device_ == Device::Cuda) {
-        check_cuda(cudaMalloc(&data_, bytes), "cudaMalloc");
-    } else {
-        data_ = std::malloc(bytes);
-        if (data_ == nullptr) {
-            throw std::runtime_error("host malloc failed");
-        }
-    }
+    : shape_(std::move(shape)), dtype_(dtype), numel_(compute_numel(shape_)) {
+    storage_ = std::make_shared<Storage>(nbytes(), device);
 }
 
-void Tensor::release() noexcept {
-    if (data_ == nullptr) {
-        return;
+Tensor& Tensor::operator=(const Tensor& other) {
+    if (this != &other) {
+        *this = Tensor(other);
     }
-    if (device_ == Device::Cuda) {
-        cudaFree(data_);
-    } else {
-        std::free(data_);
-    }
-    data_ = nullptr;
-}
-
-Tensor::~Tensor() {
-    release();
+    return *this;
 }
 
 Tensor::Tensor(Tensor&& other) noexcept
-    : data_(other.data_),
+    : storage_(std::move(other.storage_)),
       shape_(std::move(other.shape_)),
       dtype_(other.dtype_),
-      device_(other.device_) {
-    other.data_ = nullptr;
+      numel_(other.numel_) {
     other.shape_.clear();
+    other.numel_ = 0;
 }
 
 Tensor& Tensor::operator=(Tensor&& other) noexcept {
     if (this != &other) {
-        release();
-        data_ = other.data_;
+        storage_ = std::move(other.storage_);
         shape_ = std::move(other.shape_);
         dtype_ = other.dtype_;
-        device_ = other.device_;
-        other.data_ = nullptr;
+        numel_ = other.numel_;
         other.shape_.clear();
+        other.numel_ = 0;
     }
     return *this;
+}
+
+void Tensor::copy_h2d(void* dst, const void* src, size_t nbytes) {
+    const cudaStream_t stream = get_cuda_context().stream();
+    check_cuda(cudaMemcpyAsync(dst, src, nbytes, cudaMemcpyHostToDevice, stream),
+               "cudaMemcpyAsync H2D");
+    check_cuda(cudaStreamSynchronize(stream), "stream sync after H2D");
+}
+
+void Tensor::copy_d2h(void* dst, const void* src, size_t nbytes) {
+    const cudaStream_t stream = get_cuda_context().stream();
+    check_cuda(cudaMemcpyAsync(dst, src, nbytes, cudaMemcpyDeviceToHost, stream),
+               "cudaMemcpyAsync D2H");
+    check_cuda(cudaStreamSynchronize(stream), "stream sync after D2H");
 }
