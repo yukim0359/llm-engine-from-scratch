@@ -1,0 +1,235 @@
+#include <cuda_bf16.h>
+#include <cuda_fp16.h>
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <stdexcept>
+#include <vector>
+
+#include "ops.hpp"
+#include "test_utils.hpp"
+
+namespace {
+
+// Initial attention-only tolerances (not a guaranteed error bound). Shared tolerances() unchanged.
+Tolerance attention_tolerances(DType dtype) {
+    switch (dtype) {
+        case DType::FP32:
+            return {1e-5, 1e-4};
+        case DType::FP16:
+            return {5e-4, 2e-3};
+        case DType::BF16:
+            return {4e-3, 2e-2};
+        default:
+            throw std::invalid_argument("unsupported dtype");
+    }
+}
+
+template <typename T>
+std::vector<double> cpu_attention(const std::vector<T>& q, const std::vector<T>& k,
+                                  const std::vector<T>& v, int64_t B, int64_t Sq, int64_t Sk,
+                                  int64_t Hq, int64_t Hkv, int64_t D, bool causal) {
+    const int64_t G = Hq / Hkv;
+    const double scale = 1.0 / std::sqrt(static_cast<double>(D));
+    const int64_t query_start = causal ? (Sk - Sq) : 0;
+
+    std::vector<double> out(static_cast<size_t>(B * Sq * Hq * D), 0.0);
+    std::vector<double> scores(static_cast<size_t>(Sq * Sk));
+
+    for (int64_t b = 0; b < B; ++b) {
+        for (int64_t hq = 0; hq < Hq; ++hq) {
+            const int64_t hkv = hq / G;
+            for (int64_t sq = 0; sq < Sq; ++sq) {
+                double max_val = -std::numeric_limits<double>::infinity();
+                for (int64_t sk = 0; sk < Sk; ++sk) {
+                    double dot = 0.0;
+                    for (int64_t d = 0; d < D; ++d) {
+                        const size_t qi = static_cast<size_t>(((b * Sq + sq) * Hq + hq) * D + d);
+                        const size_t ki = static_cast<size_t>(((b * Sk + sk) * Hkv + hkv) * D + d);
+                        dot +=
+                            static_cast<double>(to_f32(q[qi])) * static_cast<double>(to_f32(k[ki]));
+                    }
+                    double s = scale * dot;
+                    if (causal && sk > query_start + sq) {
+                        s = -std::numeric_limits<double>::infinity();
+                    }
+                    scores[static_cast<size_t>(sq * Sk + sk)] = s;
+                    max_val = std::max(max_val, s);
+                }
+
+                double sum = 0.0;
+                for (int64_t sk = 0; sk < Sk; ++sk) {
+                    const double e = std::exp(scores[static_cast<size_t>(sq * Sk + sk)] - max_val);
+                    scores[static_cast<size_t>(sq * Sk + sk)] = e;
+                    sum += e;
+                }
+                for (int64_t sk = 0; sk < Sk; ++sk) {
+                    scores[static_cast<size_t>(sq * Sk + sk)] /= sum;
+                }
+
+                for (int64_t d = 0; d < D; ++d) {
+                    double acc = 0.0;
+                    for (int64_t sk = 0; sk < Sk; ++sk) {
+                        const size_t vi = static_cast<size_t>(((b * Sk + sk) * Hkv + hkv) * D + d);
+                        acc += scores[static_cast<size_t>(sq * Sk + sk)] *
+                               static_cast<double>(to_f32(v[vi]));
+                    }
+                    out[static_cast<size_t>(((b * Sq + sq) * Hq + hq) * D + d)] = acc;
+                }
+            }
+        }
+    }
+    return out;
+}
+
+template <typename T>
+void run_case(int64_t B, int64_t Sq, int64_t Sk, int64_t Hq, int64_t Hkv, int64_t D,
+              bool causal = true, uint32_t seed = 0) {
+    SCOPED_TRACE(B);
+    SCOPED_TRACE(Sq);
+    SCOPED_TRACE(Sk);
+    SCOPED_TRACE(Hq);
+    SCOPED_TRACE(Hkv);
+    SCOPED_TRACE(D);
+    SCOPED_TRACE(causal);
+
+    ASSERT_GT(Hkv, 0);
+    ASSERT_EQ(Hq % Hkv, 0);
+    ASSERT_GT(D, 0);
+    ASSERT_GT(Sk, 0);
+
+    const auto q_host = random_vector<T>(static_cast<size_t>(B * Sq * Hq * D), seed);
+    const auto k_host = random_vector<T>(static_cast<size_t>(B * Sk * Hkv * D), seed + 1);
+    const auto v_host = random_vector<T>(static_cast<size_t>(B * Sk * Hkv * D), seed + 2);
+    const auto expected = cpu_attention(q_host, k_host, v_host, B, Sq, Sk, Hq, Hkv, D, causal);
+
+    Tensor q = Tensor::from_host({B, Sq, Hq, D}, q_host, Device::Cuda);
+    Tensor k = Tensor::from_host({B, Sk, Hkv, D}, k_host, Device::Cuda);
+    Tensor v = Tensor::from_host({B, Sk, Hkv, D}, v_host, Device::Cuda);
+    Tensor out = attention(q, k, v, causal);
+
+    EXPECT_EQ(out.shape(), (std::vector<int64_t>{B, Sq, Hq, D}));
+    EXPECT_EQ(out.dtype(), DTypeTraits<T>::value);
+    EXPECT_EQ(out.device(), Device::Cuda);
+    expect_near_vec(out.template to_host<T>(), expected,
+                    attention_tolerances(DTypeTraits<T>::value));
+}
+
+}  // namespace
+
+template <typename T>
+class AttentionTest : public ::testing::Test {};
+
+using AttentionTypes = ::testing::Types<float, __half, __nv_bfloat16>;
+TYPED_TEST_SUITE(AttentionTest, AttentionTypes);
+
+TYPED_TEST(AttentionTest, MHA) {
+    run_case<TypeParam>(2, 8, 8, 4, 4, 16);
+}
+
+TYPED_TEST(AttentionTest, GQA) {
+    run_case<TypeParam>(2, 8, 8, 8, 2, 16);
+}
+
+TYPED_TEST(AttentionTest, MQA) {
+    run_case<TypeParam>(1, 8, 8, 8, 1, 16);
+}
+
+TYPED_TEST(AttentionTest, Decode) {
+    run_case<TypeParam>(1, 1, 128, 8, 2, 32);
+}
+
+TYPED_TEST(AttentionTest, ChunkedPrefill) {
+    run_case<TypeParam>(1, 4, 12, 8, 2, 16);
+}
+
+TYPED_TEST(AttentionTest, NonCausal) {
+    run_case<TypeParam>(1, 4, 8, 4, 4, 16, /*causal=*/false);
+}
+
+TYPED_TEST(AttentionTest, SingleToken) {
+    run_case<TypeParam>(1, 1, 1, 4, 2, 8);
+}
+
+TYPED_TEST(AttentionTest, EmptyQuery) {
+    run_case<TypeParam>(2, 0, 8, 4, 2, 16);
+}
+
+TEST(CausalMaskTest, PrefillMask) {
+    // scores [1,1,4,4]; query_start=0 -> strict upper triangle = -inf
+    std::vector<float> host(16, 1.f);
+    Tensor scores = Tensor::from_host({1, 1, 4, 4}, host, Device::Cuda);
+    causal_mask_(scores, 0);
+    const auto out = scores.to_host<float>();
+    for (int64_t q = 0; q < 4; ++q) {
+        for (int64_t k = 0; k < 4; ++k) {
+            const float v = out[static_cast<size_t>(q * 4 + k)];
+            if (k > q) {
+                EXPECT_TRUE(std::isinf(v) && v < 0.f) << "q=" << q << " k=" << k;
+            } else {
+                EXPECT_EQ(v, 1.f) << "q=" << q << " k=" << k;
+            }
+        }
+    }
+}
+
+TEST(CausalMaskTest, ChunkedQueryStart) {
+    // Sq=2, Sk=4, query_start=2 -> mask k > 2+q
+    std::vector<float> host(8, 0.5f);
+    Tensor scores = Tensor::from_host({1, 1, 2, 4}, host, Device::Cuda);
+    causal_mask_(scores, 2);
+    const auto out = scores.to_host<float>();
+    EXPECT_EQ(out[0], 0.5f);  // q=0,k=0
+    EXPECT_EQ(out[1], 0.5f);  // q=0,k=1
+    EXPECT_EQ(out[2], 0.5f);  // q=0,k=2
+    EXPECT_TRUE(std::isinf(out[3]) && out[3] < 0.f);
+    EXPECT_EQ(out[4], 0.5f);  // q=1,k=0
+    EXPECT_EQ(out[5], 0.5f);
+    EXPECT_EQ(out[6], 0.5f);
+    EXPECT_EQ(out[7], 0.5f);  // q=1,k=3 allowed
+}
+
+TEST(CausalMaskErrorTest, QueryStartOutOfRange) {
+    Tensor scores({1, 1, 4, 4}, DType::FP32, Device::Cuda);
+    EXPECT_THROW(causal_mask_(scores, -1), std::invalid_argument);
+    EXPECT_THROW(causal_mask_(scores, 1), std::invalid_argument);  // Sk-Sq=0
+}
+
+TEST(AttentionErrorTest, HeadCountNotDivisible) {
+    Tensor q({1, 4, 6, 8}, DType::FP32, Device::Cuda);
+    Tensor k({1, 4, 4, 8}, DType::FP32, Device::Cuda);
+    Tensor v({1, 4, 4, 8}, DType::FP32, Device::Cuda);
+    EXPECT_THROW(attention(q, k, v), std::invalid_argument);
+}
+
+TEST(AttentionErrorTest, CausalSqExceedsSk) {
+    Tensor q({1, 8, 4, 8}, DType::FP32, Device::Cuda);
+    Tensor k({1, 4, 4, 8}, DType::FP32, Device::Cuda);
+    Tensor v({1, 4, 4, 8}, DType::FP32, Device::Cuda);
+    EXPECT_THROW(attention(q, k, v, true), std::invalid_argument);
+}
+
+TEST(AttentionErrorTest, KVShapeMismatch) {
+    Tensor q({1, 4, 4, 8}, DType::FP32, Device::Cuda);
+    Tensor k({1, 4, 4, 8}, DType::FP32, Device::Cuda);
+    Tensor v({1, 4, 2, 8}, DType::FP32, Device::Cuda);
+    EXPECT_THROW(attention(q, k, v), std::invalid_argument);
+}
+
+TEST(AttentionErrorTest, ZeroSk) {
+    Tensor q({1, 0, 4, 8}, DType::FP32, Device::Cuda);
+    Tensor k({1, 0, 4, 8}, DType::FP32, Device::Cuda);
+    Tensor v({1, 0, 4, 8}, DType::FP32, Device::Cuda);
+    EXPECT_THROW(attention(q, k, v), std::invalid_argument);
+}
+
+TEST(AttentionErrorTest, NonContiguous) {
+    auto q = Tensor({1, 4, 8, 4}, DType::FP32, Device::Cuda).transpose(2, 3);
+    Tensor k({1, 4, 4, 8}, DType::FP32, Device::Cuda);
+    Tensor v({1, 4, 4, 8}, DType::FP32, Device::Cuda);
+    ASSERT_FALSE(q.is_contiguous());
+    EXPECT_THROW(attention(q, k, v), std::invalid_argument);
+}

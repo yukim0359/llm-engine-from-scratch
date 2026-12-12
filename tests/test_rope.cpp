@@ -58,17 +58,6 @@ Tolerance rope_tolerances(DType dtype) {
 }
 
 template <typename T>
-void expect_rope_near(const std::vector<T>& actual, const std::vector<double>& expected) {
-    const auto [atol, rtol] = rope_tolerances(DTypeTraits<T>::value);
-
-    ASSERT_EQ(actual.size(), expected.size());
-    for (size_t i = 0; i < expected.size(); ++i) {
-        EXPECT_NEAR(to_f32(actual[i]), expected[i], atol + rtol * std::abs(expected[i]))
-            << "index = " << i;
-    }
-}
-
-template <typename T>
 void run_case(int64_t B, int64_t S, int64_t H, int64_t D, const std::vector<int32_t>& pos_host,
               float theta = 10000.f, uint32_t seed = 0) {
     SCOPED_TRACE(B);
@@ -89,7 +78,7 @@ void run_case(int64_t B, int64_t S, int64_t H, int64_t D, const std::vector<int3
     EXPECT_EQ(y.shape(), (std::vector<int64_t>{B, S, H, D}));
     EXPECT_EQ(y.dtype(), DTypeTraits<T>::value);
     EXPECT_EQ(y.device(), Device::Cuda);
-    expect_rope_near(y.template to_host<T>(), expected);
+    expect_near_vec(y.template to_host<T>(), expected, rope_tolerances(DTypeTraits<T>::value));
 }
 
 }  // namespace

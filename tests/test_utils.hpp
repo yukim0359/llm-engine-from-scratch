@@ -73,12 +73,16 @@ inline Tolerance tolerances(DType dtype) {
 }
 
 template <typename T>
-void expect_near_vec(const std::vector<T>& actual, const std::vector<double>& expected) {
-    const auto [atol, rtol] = tolerances(DTypeTraits<T>::value);
-
+void expect_near_vec(const std::vector<T>& actual, const std::vector<double>& expected,
+                     Tolerance tol) {
     ASSERT_EQ(actual.size(), expected.size());
     for (size_t i = 0; i < expected.size(); ++i) {
-        EXPECT_NEAR(to_f32(actual[i]), expected[i], atol + rtol * std::abs(expected[i]))
+        EXPECT_NEAR(to_f32(actual[i]), expected[i], tol.atol + tol.rtol * std::abs(expected[i]))
             << "index = " << i;
     }
+}
+
+template <typename T>
+void expect_near_vec(const std::vector<T>& actual, const std::vector<double>& expected) {
+    expect_near_vec(actual, expected, tolerances(DTypeTraits<T>::value));
 }

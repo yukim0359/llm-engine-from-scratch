@@ -32,6 +32,8 @@ add_library(engine
   src/ops/rope.cu
   src/ops/softmax.cu
   src/ops/matmul.cu
+  src/ops/causal_mask.cu
+  src/ops/attention.cu
 )
 
 target_include_directories(engine PUBLIC include)

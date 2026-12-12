@@ -27,3 +27,9 @@ Tensor softmax(const Tensor& x);
 // FP32 accumulate via cublasGemmStridedBatchedEx; batch dims must match (no broadcast).
 Tensor matmul(const Tensor& a, const Tensor& b, bool transpose_a = false, bool transpose_b = false,
               float alpha = 1.f);
+
+// In-place causal mask on scores[B,Hq,Sq,Sk]: key_idx > query_start + query_idx -> -inf.
+void causal_mask_(Tensor& scores, int64_t query_start);
+
+// Multi-head / GQA / MQA attention. q[B,Sq,Hq,D], k/v[B,Sk,Hkv,D] -> [B,Sq,Hq,D].
+Tensor attention(const Tensor& q, const Tensor& k, const Tensor& v, bool causal = true);
