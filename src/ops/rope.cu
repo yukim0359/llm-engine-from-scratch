@@ -8,8 +8,7 @@
 #include "cuda_utils.cuh"
 #include "dtype_dispatch.hpp"
 #include "op_checks.hpp"
-#include "ops.hpp"  // IWYU pragma: keep
-#include "tensor.hpp"
+#include "ops.hpp"
 
 namespace {
 
