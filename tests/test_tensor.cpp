@@ -273,7 +273,6 @@ TEST(TensorTest, Transpose) {
     EXPECT_EQ(y.data(), x.data());
     EXPECT_EQ(y.numel(), x.numel());
     EXPECT_FALSE(y.is_contiguous());
-    EXPECT_TRUE(y.transpose(0, 1).is_contiguous());
 }
 
 TEST(TensorTest, TransposeTwice) {
@@ -319,15 +318,83 @@ TEST(TensorTest, NonContiguousRejected) {
     auto x = Tensor::from_host({2, 3}, std::vector<float>{1, 2, 3, 4, 5, 6}, Device::Cpu);
     auto y = x.transpose(0, 1);
 
-    EXPECT_THROW(y.clone(), std::invalid_argument);
-    EXPECT_THROW(y.to_host<float>(), std::invalid_argument);
     EXPECT_THROW(y.view({6}), std::invalid_argument);
-    EXPECT_THROW(y.reshape({6}), std::invalid_argument);
-    EXPECT_THROW(y.to(DType::FP16), std::invalid_argument);
-    EXPECT_THROW(y.to(Device::Cuda), std::invalid_argument);
 
     // Same device/dtype .to() only shares metadata.
     auto z = y.to(Device::Cpu);
     EXPECT_EQ(z.data(), y.data());
     EXPECT_EQ(z.strides(), y.strides());
+}
+
+TEST(TensorTest, ContiguousNoCopy) {
+    Tensor x({3, 4}, DType::FP32, Device::Cpu);
+    auto y = x.contiguous();
+
+    EXPECT_EQ(y.data(), x.data());
+    EXPECT_TRUE(y.is_contiguous());
+}
+
+TEST(TensorTest, ContiguousTranspose) {
+    auto x = Tensor::from_host({2, 3}, std::vector<float>{0, 1, 2, 3, 4, 5}, Device::Cpu);
+    auto y = x.transpose(0, 1);
+    auto z = y.contiguous();
+
+    EXPECT_TRUE(z.is_contiguous());
+    EXPECT_EQ(z.shape(), (std::vector<int64_t>{3, 2}));
+    EXPECT_EQ(z.strides(), (std::vector<size_t>{2, 1}));
+    EXPECT_NE(z.data(), x.data());
+    EXPECT_EQ(z.to_host<float>(), (std::vector<float>{0, 3, 1, 4, 2, 5}));
+}
+
+TEST(TensorTest, ContiguousTransposeCuda) {
+    auto x = Tensor::from_host({2, 3}, std::vector<float>{0, 1, 2, 3, 4, 5}, Device::Cuda);
+    auto z = x.transpose(0, 1).contiguous();
+
+    EXPECT_EQ(z.device(), Device::Cuda);
+    EXPECT_TRUE(z.is_contiguous());
+    EXPECT_EQ(z.to_host<float>(), (std::vector<float>{0, 3, 1, 4, 2, 5}));
+}
+
+TEST(TensorTest, ContiguousPermute) {
+    auto x = Tensor::from_host({2, 3, 4}, std::vector<float>(24), Device::Cpu);
+    for (int i = 0; i < 24; ++i) {
+        x.data<float>()[static_cast<size_t>(i)] = static_cast<float>(i);
+    }
+
+    auto y = x.permute({2, 0, 1}).contiguous();
+    EXPECT_TRUE(y.is_contiguous());
+    EXPECT_EQ(y.shape(), (std::vector<int64_t>{4, 2, 3}));
+    EXPECT_EQ(y.strides(), (std::vector<size_t>{6, 3, 1}));
+
+    // Logical (d2, d0, d1) reads x[d0, d1, d2] = ((d0*3+d1)*4+d2).
+    const auto host = y.to_host<float>();
+    ASSERT_EQ(host.size(), 24u);
+    size_t i = 0;
+    for (int d2 = 0; d2 < 4; ++d2) {
+        for (int d0 = 0; d0 < 2; ++d0) {
+            for (int d1 = 0; d1 < 3; ++d1) {
+                EXPECT_EQ(host[i++], static_cast<float>((d0 * 3 + d1) * 4 + d2));
+            }
+        }
+    }
+}
+
+TEST(TensorTest, ContiguousEmpty) {
+    Tensor x({0, 4}, DType::FP32, Device::Cpu);
+    auto y = x.contiguous();
+
+    EXPECT_EQ(y.shape(), x.shape());
+    EXPECT_EQ(y.strides(), x.strides());
+    EXPECT_EQ(y.numel(), 0u);
+    EXPECT_TRUE(y.is_contiguous());
+}
+
+TEST(TensorTest, ReshapeNonContiguous) {
+    auto x = Tensor::from_host({2, 3}, std::vector<float>{0, 1, 2, 3, 4, 5}, Device::Cpu);
+    auto y = x.transpose(0, 1).reshape({6});
+
+    EXPECT_TRUE(y.is_contiguous());
+    EXPECT_EQ(y.shape(), (std::vector<int64_t>{6}));
+    EXPECT_NE(y.data(), x.data());
+    EXPECT_EQ(y.to_host<float>(), (std::vector<float>{0, 3, 1, 4, 2, 5}));
 }

@@ -76,6 +76,7 @@ public:
     bool is_contiguous() const noexcept;
 
     Tensor clone() const;
+    Tensor contiguous() const;
     Tensor view(std::vector<int64_t> shape) const;
     Tensor reshape(std::vector<int64_t> shape) const;
     Tensor transpose(int dim0, int dim1) const;
@@ -135,7 +136,7 @@ Tensor Tensor::from_host(std::vector<int64_t> shape, const std::vector<T>& host,
 template <typename T>
 std::vector<T> Tensor::to_host() const {
     if (!is_contiguous()) {
-        throw std::invalid_argument("requires contiguous tensor");
+        return contiguous().to_host<T>();
     }
     if (dtype_ != DTypeTraits<T>::value) {
         throw std::invalid_argument("to_host dtype does not match requested type");

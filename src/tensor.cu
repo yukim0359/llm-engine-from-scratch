@@ -215,6 +215,9 @@ Tensor Tensor::clone() const {
     if (!storage_) {
         return {};
     }
+    if (!is_contiguous()) {
+        return contiguous();
+    }
     return copy_to(device());
 }
 
@@ -231,9 +234,8 @@ Tensor Tensor::view(std::vector<int64_t> shape) const {
     return result;
 }
 
-// TODO: diverge from view() once non-contiguous tensors need a copy path
 Tensor Tensor::reshape(std::vector<int64_t> shape) const {
-    return view(std::move(shape));
+    return contiguous().view(std::move(shape));
 }
 
 Tensor Tensor::transpose(int dim0, int dim1) const {
@@ -282,7 +284,7 @@ Tensor Tensor::permute(const std::vector<int>& dims) const {
 
 Tensor Tensor::copy_to(Device dst_device) const {
     if (!is_contiguous()) {
-        throw std::invalid_argument("requires contiguous tensor");
+        return contiguous().copy_to(dst_device);
     }
 
     Tensor result(shape_, dtype_, dst_device);

@@ -24,6 +24,7 @@ add_library(engine
   src/storage.cu
   src/tensor.cu
   src/tensor_cast.cu
+  src/tensor_contiguous.cu
   src/ops/linear.cu
 )
 

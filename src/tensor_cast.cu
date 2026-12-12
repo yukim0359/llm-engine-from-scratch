@@ -52,7 +52,7 @@ void cast_elements(const Tensor& src, Tensor& dst) {
 
 Tensor Tensor::cast_to(DType dtype) const {
     if (!is_contiguous()) {
-        throw std::invalid_argument("requires contiguous tensor");
+        return contiguous().cast_to(dtype);
     }
 
     return dispatch_float(dtype_, [&]<typename Src>() {
