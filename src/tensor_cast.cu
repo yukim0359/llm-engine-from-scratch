@@ -1,7 +1,8 @@
-#include <algorithm>
-#include <cstddef>
 #include <cuda_bf16.h>
 #include <cuda_fp16.h>
+
+#include <algorithm>
+#include <cstddef>
 
 #include "cuda_check.hpp"
 #include "cuda_context.hpp"

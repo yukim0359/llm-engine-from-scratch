@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "tensor.hpp"
@@ -25,6 +27,8 @@ TEST(TensorTest, InvalidDimension) {
 
     EXPECT_THROW(t.size(2), std::out_of_range);
     EXPECT_THROW(t.size(-1), std::out_of_range);
+    EXPECT_THROW(t.stride(2), std::out_of_range);
+    EXPECT_THROW(t.stride(-1), std::out_of_range);
 }
 
 TEST(TensorTest, ShallowCopy) {
@@ -33,18 +37,54 @@ TEST(TensorTest, ShallowCopy) {
 
     EXPECT_EQ(x.data(), y.data());
     EXPECT_EQ(x.shape(), y.shape());
+    EXPECT_EQ(x.strides(), y.strides());
     EXPECT_EQ(x.numel(), y.numel());
+}
+
+TEST(TensorTest, Move) {
+    Tensor x({2, 3, 4}, DType::FP32, Device::Cpu);
+    const auto shape = x.shape();
+    const auto strides = x.strides();
+    void* data = x.data();
+
+    Tensor y = std::move(x);
+    EXPECT_EQ(y.data(), data);
+    EXPECT_EQ(y.shape(), shape);
+    EXPECT_EQ(y.strides(), strides);
+    EXPECT_TRUE(x.strides().empty());
+}
+
+TEST(TensorTest, MoveAssignment) {
+    Tensor x({2, 3, 4}, DType::FP32, Device::Cpu);
+    Tensor y({5, 6}, DType::FP16, Device::Cpu);
+
+    void* data = x.data();
+
+    y = std::move(x);
+
+    EXPECT_EQ(y.data(), data);
+    EXPECT_EQ(y.shape(), (std::vector<int64_t>{2, 3, 4}));
+    EXPECT_EQ(y.strides(), (std::vector<size_t>{12, 4, 1}));
+    EXPECT_EQ(y.numel(), 24u);
+    EXPECT_EQ(y.dtype(), DType::FP32);
+
+    EXPECT_EQ(x.data(), nullptr);
+    EXPECT_EQ(x.numel(), 0u);
+    EXPECT_TRUE(x.shape().empty());
+    EXPECT_TRUE(x.strides().empty());
 }
 
 TEST(TensorTest, SharedStorageLifetime) {
     Tensor y;
 
     {
-        auto x = Tensor::from_host({3}, std::vector<float>{1, 2, 3}, Device::Cpu);
+        auto x = Tensor::from_host({2, 3}, std::vector<float>{1, 2, 3, 4, 5, 6}, Device::Cpu);
         y = x;
+        EXPECT_EQ(y.strides(), x.strides());
     }
 
-    EXPECT_EQ(y.to_host<float>(), (std::vector<float>{1, 2, 3}));
+    EXPECT_EQ(y.to_host<float>(), (std::vector<float>{1, 2, 3, 4, 5, 6}));
+    EXPECT_EQ(y.strides(), (std::vector<size_t>{3, 1}));
 }
 
 TEST(TensorTest, Clone) {
@@ -132,6 +172,9 @@ TEST(TensorTest, View) {
     EXPECT_EQ(y.device(), x.device());
     EXPECT_EQ(y.data(), x.data());
     EXPECT_EQ(y.to_host<float>(), values);
+    EXPECT_EQ(x.strides(), (std::vector<size_t>{3, 1}));
+    EXPECT_EQ(y.strides(), (std::vector<size_t>{2, 1}));
+    EXPECT_TRUE(y.is_contiguous());
 }
 
 TEST(TensorTest, ViewLifetime) {
@@ -188,4 +231,32 @@ TEST(TensorTest, Reshape) {
     EXPECT_EQ(z.shape(), (std::vector<int64_t>{6, 2}));
     EXPECT_EQ(x.data(), y.data());
     EXPECT_EQ(x.data(), z.data());
+}
+
+TEST(TensorTest, ContiguousStrides) {
+    EXPECT_EQ(Tensor({12}, DType::FP32, Device::Cpu).strides(), (std::vector<size_t>{1}));
+    EXPECT_EQ(Tensor({3, 4}, DType::FP32, Device::Cpu).strides(), (std::vector<size_t>{4, 1}));
+    EXPECT_EQ(Tensor({2, 3, 4}, DType::FP32, Device::Cpu).strides(),
+              (std::vector<size_t>{12, 4, 1}));
+    EXPECT_EQ(Tensor({2, 32, 128, 64}, DType::FP32, Device::Cpu).strides(),
+              (std::vector<size_t>{262144, 8192, 64, 1}));
+    EXPECT_EQ(Tensor({2, 3, 4}, DType::FP32, Device::Cpu).stride(1), 4u);
+}
+
+TEST(TensorTest, EmptyTensorStrides) {
+    Tensor x({3, 0, 4}, DType::FP32, Device::Cpu);
+    EXPECT_EQ(x.strides(), (std::vector<size_t>{4, 4, 1}));
+    EXPECT_EQ(x.numel(), 0u);
+}
+
+TEST(TensorTest, IsContiguous) {
+    Tensor x({3, 4}, DType::FP32, Device::Cpu);
+    EXPECT_TRUE(x.is_contiguous());
+    EXPECT_TRUE(Tensor({0, 4}, DType::FP32, Device::Cpu).is_contiguous());
+    EXPECT_FALSE(Tensor{}.is_contiguous());
+}
+
+TEST(TensorTest, StrideOverflow) {
+    constexpr int64_t huge = static_cast<int64_t>(1) << 40;
+    EXPECT_THROW(Tensor({0, huge, huge}, DType::FP32, Device::Cpu), std::overflow_error);
 }

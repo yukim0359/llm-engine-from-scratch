@@ -44,46 +44,62 @@ std::vector<int64_t> infer_shape(std::vector<int64_t> shape, size_t numel) {
         throw std::invalid_argument("empty shape is not supported");
     }
 
-    int infer_idx = -1;
-    size_t known = 1;
+    size_t infer_idx = shape.size();
 
     for (size_t i = 0; i < shape.size(); ++i) {
-        const int64_t dim = shape[i];
-        if (dim == -1) {
-            if (infer_idx >= 0) {
+        if (shape[i] == -1) {
+            if (infer_idx != shape.size()) {
                 throw std::invalid_argument("only one dimension can be inferred");
             }
-            infer_idx = static_cast<int>(i);
-            continue;
+            infer_idx = i;
+            shape[i] = 1;
         }
-        if (dim < 0) {
-            throw std::invalid_argument("negative tensor dimension");
-        }
-        if (dim == 0) {
-            known = 0;
-            continue;
-        }
-        if (known != 0 && known > std::numeric_limits<size_t>::max() / static_cast<size_t>(dim)) {
-            throw std::overflow_error("tensor size overflow");
-        }
-        known *= static_cast<size_t>(dim);
     }
 
-    if (infer_idx >= 0) {
-        if (known == 0) {
-            throw std::invalid_argument("cannot infer dimension when known product is zero");
-        }
-        if (numel % known != 0) {
+    const size_t known = compute_numel(shape);
+
+    if (infer_idx == shape.size()) {
+        if (known != numel) {
             throw std::invalid_argument("incompatible shape");
         }
-        shape[static_cast<size_t>(infer_idx)] = static_cast<int64_t>(numel / known);
-        return shape;
+    } else {
+        if (known == 0 || numel % known != 0) {
+            throw std::invalid_argument("cannot infer dimension");
+        }
+
+        const size_t inferred = numel / known;
+        if (inferred > static_cast<size_t>(std::numeric_limits<int64_t>::max())) {
+            throw std::overflow_error("inferred dimension overflow");
+        }
+
+        shape[infer_idx] = static_cast<int64_t>(inferred);
     }
 
-    if (compute_numel(shape) != numel) {
-        throw std::invalid_argument("incompatible shape");
-    }
     return shape;
+}
+
+std::vector<size_t> compute_contiguous_strides(const std::vector<int64_t>& shape) {
+    std::vector<size_t> strides(shape.size());
+    size_t stride = 1;
+
+    for (size_t d = shape.size(); d > 0; --d) {
+        const size_t i = d - 1;
+        strides[i] = stride;
+
+        if (i == 0) {
+            break;
+        }
+
+        const size_t extent = shape[i] == 0 ? 1 : static_cast<size_t>(shape[i]);
+
+        if (stride > std::numeric_limits<size_t>::max() / extent) {
+            throw std::overflow_error("tensor stride overflow");
+        }
+
+        stride *= extent;
+    }
+
+    return strides;
 }
 
 }  // namespace
@@ -106,8 +122,44 @@ int64_t Tensor::size(int dim) const {
     return shape_[dim];
 }
 
+size_t Tensor::stride(int dim) const {
+    if (dim < 0 || dim >= static_cast<int>(strides_.size())) {
+        throw std::out_of_range("tensor dimension out of range");
+    }
+    return strides_[dim];
+}
+
+bool Tensor::is_contiguous() const noexcept {
+    if (!storage_) {
+        return false;
+    }
+
+    if (numel_ == 0) {
+        return true;
+    }
+
+    size_t expected = 1;
+
+    for (size_t d = shape_.size(); d > 0; --d) {
+        const size_t i = d - 1;
+
+        if (shape_[i] == 1) {
+            continue;
+        }
+
+        if (strides_[i] != expected) {
+            return false;
+        }
+
+        expected *= static_cast<size_t>(shape_[i]);
+    }
+
+    return true;
+}
+
 Tensor::Tensor(std::vector<int64_t> shape, DType dtype, Device device)
     : shape_(std::move(shape)), dtype_(dtype), numel_(compute_numel(shape_)) {
+    strides_ = compute_contiguous_strides(shape_);
     storage_ = std::make_shared<Storage>(nbytes(), device);
 }
 
@@ -121,9 +173,11 @@ Tensor& Tensor::operator=(const Tensor& other) {
 Tensor::Tensor(Tensor&& other) noexcept
     : storage_(std::move(other.storage_)),
       shape_(std::move(other.shape_)),
+      strides_(std::move(other.strides_)),
       dtype_(other.dtype_),
       numel_(other.numel_) {
     other.shape_.clear();
+    other.strides_.clear();
     other.numel_ = 0;
 }
 
@@ -131,9 +185,11 @@ Tensor& Tensor::operator=(Tensor&& other) noexcept {
     if (this != &other) {
         storage_ = std::move(other.storage_);
         shape_ = std::move(other.shape_);
+        strides_ = std::move(other.strides_);
         dtype_ = other.dtype_;
         numel_ = other.numel_;
         other.shape_.clear();
+        other.strides_.clear();
         other.numel_ = 0;
     }
     return *this;
@@ -161,14 +217,15 @@ Tensor Tensor::clone() const {
 }
 
 Tensor Tensor::view(std::vector<int64_t> shape) const {
-    if (!storage_) {
-        throw std::invalid_argument("undefined tensor");
+    if (!is_contiguous()) {
+        throw std::invalid_argument("view requires contiguous tensor");
     }
 
     shape = infer_shape(std::move(shape), numel_);
 
     Tensor result = *this;
     result.shape_ = std::move(shape);
+    result.strides_ = compute_contiguous_strides(result.shape_);
     return result;
 }
 

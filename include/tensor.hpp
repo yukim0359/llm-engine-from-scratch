@@ -65,12 +65,15 @@ public:
     const T* data() const;
 
     const std::vector<int64_t>& shape() const noexcept { return shape_; }
+    const std::vector<size_t>& strides() const noexcept { return strides_; }
     DType dtype() const noexcept { return dtype_; }
     Device device() const noexcept { return storage_ ? storage_->device() : Device::Cpu; }
 
     size_t numel() const noexcept { return numel_; }
     size_t nbytes() const;
     int64_t size(int dim) const;
+    size_t stride(int dim) const;
+    bool is_contiguous() const noexcept;
 
     Tensor clone() const;
     Tensor view(std::vector<int64_t> shape) const;
@@ -88,6 +91,7 @@ private:
 
     std::shared_ptr<Storage> storage_;
     std::vector<int64_t> shape_;
+    std::vector<size_t> strides_;
     DType dtype_ = DType::FP32;
     size_t numel_ = 0;
 };
