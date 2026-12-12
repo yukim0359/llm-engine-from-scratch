@@ -13,3 +13,6 @@ Tensor rmsnorm(const Tensor& x, const Tensor& weight, float eps = 1e-6f);
 Tensor add(const Tensor& x, const Tensor& y);
 Tensor mul(const Tensor& x, const Tensor& y);
 Tensor silu(const Tensor& x);
+
+// Gather weight rows by token ids. ids: INT32 [...], weight: [V, D] -> [..., D].
+Tensor embedding(const Tensor& ids, const Tensor& weight);
