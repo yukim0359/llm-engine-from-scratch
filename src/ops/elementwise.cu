@@ -4,6 +4,7 @@
 #include "cuda_context.hpp"
 #include "cuda_utils.cuh"
 #include "dtype_dispatch.hpp"
+#include "op_checks.hpp"
 #include "ops.hpp"  // IWYU pragma: keep
 #include "tensor.hpp"
 
@@ -42,33 +43,16 @@ __global__ void unary_kernel(const T* __restrict__ x, T* __restrict__ out, size_
     }
 }
 
-void check_unary_input(const Tensor& x) {
-    if (x.device() != Device::Cuda) {
-        throw std::invalid_argument("elementwise expects CUDA tensors");
-    }
-    if (!x.is_contiguous()) {
-        throw std::invalid_argument("requires contiguous tensor");
-    }
-    if (x.dtype() != DType::FP32 && x.dtype() != DType::FP16 && x.dtype() != DType::BF16) {
-        throw std::invalid_argument("unsupported elementwise dtype");
-    }
-}
-
-void check_binary_inputs(const Tensor& x, const Tensor& y) {
-    check_unary_input(x);
-    check_unary_input(y);
-
-    if (x.dtype() != y.dtype()) {
-        throw std::invalid_argument("elementwise dtype mismatch");
-    }
-    if (x.shape() != y.shape()) {
-        throw std::invalid_argument("elementwise shape mismatch");
-    }
-}
-
 template <typename Op>
 Tensor binary_op(const Tensor& x, const Tensor& y, Op op) {
-    check_binary_inputs(x, y);
+    require_cuda_contiguous_floating(x, "x");
+    require_cuda_contiguous_floating(y, "y");
+    if (x.dtype() != y.dtype()) {
+        throw std::invalid_argument("dtype mismatch");
+    }
+    if (x.shape() != y.shape()) {
+        throw std::invalid_argument("shape mismatch");
+    }
 
     Tensor out(x.shape(), x.dtype(), Device::Cuda);
     const size_t n = x.numel();
@@ -87,7 +71,7 @@ Tensor binary_op(const Tensor& x, const Tensor& y, Op op) {
 
 template <typename Op>
 Tensor unary_op(const Tensor& x, Op op) {
-    check_unary_input(x);
+    require_cuda_contiguous_floating(x, "x");
 
     Tensor out(x.shape(), x.dtype(), Device::Cuda);
     const size_t n = x.numel();

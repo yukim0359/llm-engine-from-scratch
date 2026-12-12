@@ -7,6 +7,7 @@
 #include "cuda_context.hpp"
 #include "cuda_utils.cuh"
 #include "dtype_dispatch.hpp"
+#include "op_checks.hpp"
 #include "ops.hpp"  // IWYU pragma: keep
 #include "tensor.hpp"
 
@@ -36,18 +37,11 @@ __global__ void embedding_kernel(const int32_t* __restrict__ ids, const T* __res
 }  // namespace
 
 Tensor embedding(const Tensor& ids, const Tensor& weight) {
-    if (ids.device() != Device::Cuda || weight.device() != Device::Cuda) {
-        throw std::invalid_argument("embedding expects CUDA tensors");
-    }
-    if (!ids.is_contiguous() || !weight.is_contiguous()) {
-        throw std::invalid_argument("requires contiguous tensor");
-    }
+    require_cuda_contiguous(ids, "ids");
+    require_cuda_contiguous_floating(weight, "weight");
+
     if (ids.dtype() != DType::INT32) {
         throw std::invalid_argument("embedding ids must be INT32");
-    }
-    if (weight.dtype() != DType::FP32 && weight.dtype() != DType::FP16 &&
-        weight.dtype() != DType::BF16) {
-        throw std::invalid_argument("unsupported embedding weight dtype");
     }
     if (ids.shape().empty() || weight.shape().size() != 2) {
         throw std::invalid_argument("embedding expects ids[...] and weight[V,D]");

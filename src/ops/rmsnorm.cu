@@ -6,6 +6,7 @@
 #include "cuda_context.hpp"
 #include "cuda_utils.cuh"
 #include "dtype_dispatch.hpp"
+#include "op_checks.hpp"
 #include "ops.hpp"
 
 namespace {
@@ -46,17 +47,12 @@ Tensor rmsnorm(const Tensor& x, const Tensor& weight, float eps) {
     if (!std::isfinite(eps) || eps <= 0.f) {
         throw std::invalid_argument("eps must be finite and positive");
     }
-    if (x.device() != Device::Cuda || weight.device() != Device::Cuda) {
-        throw std::invalid_argument("rmsnorm expects CUDA tensors");
-    }
-    if (!x.is_contiguous() || !weight.is_contiguous()) {
-        throw std::invalid_argument("requires contiguous tensor");
-    }
+
+    require_cuda_contiguous_floating(x, "x");
+    require_cuda_contiguous_floating(weight, "weight");
+
     if (x.dtype() != weight.dtype()) {
-        throw std::invalid_argument("rmsnorm dtype mismatch");
-    }
-    if (x.dtype() != DType::FP32 && x.dtype() != DType::FP16 && x.dtype() != DType::BF16) {
-        throw std::invalid_argument("unsupported rmsnorm dtype");
+        throw std::invalid_argument("dtype mismatch");
     }
     if (x.shape().empty() || weight.shape().size() != 1) {
         throw std::invalid_argument("rmsnorm expects x[...,K] and weight[K]");

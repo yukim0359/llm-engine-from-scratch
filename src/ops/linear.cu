@@ -5,6 +5,7 @@
 #include "cuda_check.hpp"
 #include "cuda_context.hpp"
 #include "cuda_dtype.hpp"
+#include "op_checks.hpp"
 #include "ops.hpp"
 
 namespace {
@@ -93,18 +94,11 @@ void linear_gemm_lt(Tensor& y, const Tensor& x, const Tensor& weight, const Tens
 }  // namespace
 
 Tensor linear(const Tensor& x, const Tensor& weight, const Tensor* bias) {
-    if (x.device() != Device::Cuda || weight.device() != Device::Cuda) {
-        throw std::invalid_argument("linear expects CUDA tensors");
-    }
-    if (!x.is_contiguous() || !weight.is_contiguous() ||
-        (bias != nullptr && !bias->is_contiguous())) {
-        throw std::invalid_argument("requires contiguous tensor");
-    }
+    require_cuda_contiguous_floating(x, "x");
+    require_cuda_contiguous_floating(weight, "weight");
+
     if (x.dtype() != weight.dtype()) {
-        throw std::invalid_argument("linear dtype mismatch");
-    }
-    if (x.dtype() != DType::FP32 && x.dtype() != DType::FP16 && x.dtype() != DType::BF16) {
-        throw std::invalid_argument("unsupported linear dtype");
+        throw std::invalid_argument("dtype mismatch");
     }
     if (x.shape().empty() || weight.shape().size() != 2) {
         throw std::invalid_argument("linear expects x[...,K] and weight[N,K]");
@@ -131,9 +125,12 @@ Tensor linear(const Tensor& x, const Tensor& weight, const Tensor* bias) {
     const int N = checked_int(N64, "N");
 
     if (bias != nullptr) {
-        if (bias->device() != Device::Cuda || bias->dtype() != x.dtype() ||
-            bias->shape().size() != 1 || bias->size(0) != N64) {
-            throw std::invalid_argument("bias must be CUDA, same dtype as x, and shape [N]");
+        require_cuda_contiguous_floating(*bias, "bias");
+        if (bias->dtype() != x.dtype()) {
+            throw std::invalid_argument("dtype mismatch");
+        }
+        if (bias->shape().size() != 1 || bias->size(0) != N64) {
+            throw std::invalid_argument("bias must have shape [N]");
         }
     }
 
