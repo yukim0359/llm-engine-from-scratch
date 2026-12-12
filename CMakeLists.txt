@@ -30,6 +30,7 @@ add_library(engine
   src/ops/elementwise.cu
   src/ops/embedding.cu
   src/ops/rope.cu
+  src/ops/softmax.cu
 )
 
 target_include_directories(engine PUBLIC include)

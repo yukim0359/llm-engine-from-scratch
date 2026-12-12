@@ -19,3 +19,6 @@ Tensor embedding(const Tensor& ids, const Tensor& weight);
 
 // Split-half RoPE on x[B,S,H,D] with position_ids[B,S]. D must be positive even.
 Tensor rope(const Tensor& x, const Tensor& position_ids, float theta = 10000.f);
+
+// Softmax over the last dim. Numerically stable (subtract max). FP32 accumulate.
+Tensor softmax(const Tensor& x);
