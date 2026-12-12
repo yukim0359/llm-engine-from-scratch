@@ -119,3 +119,73 @@ TEST(TensorTest, EmptyTensor) {
     EXPECT_EQ(w.dtype(), DType::FP16);
     EXPECT_EQ(w.numel(), 0u);
 }
+
+TEST(TensorTest, View) {
+    const std::vector<float> values{1, 2, 3, 4, 5, 6};
+    auto x = Tensor::from_host({2, 3}, values, Device::Cpu);
+    auto y = x.view({3, 2});
+
+    EXPECT_EQ(x.shape(), (std::vector<int64_t>{2, 3}));
+    EXPECT_EQ(y.shape(), (std::vector<int64_t>{3, 2}));
+    EXPECT_EQ(y.numel(), 6u);
+    EXPECT_EQ(y.dtype(), x.dtype());
+    EXPECT_EQ(y.device(), x.device());
+    EXPECT_EQ(y.data(), x.data());
+    EXPECT_EQ(y.to_host<float>(), values);
+}
+
+TEST(TensorTest, ViewLifetime) {
+    Tensor y;
+
+    {
+        auto x = Tensor::from_host({2, 3}, std::vector<float>{1, 2, 3, 4, 5, 6}, Device::Cpu);
+        y = x.view({6});
+    }
+
+    EXPECT_EQ(y.shape(), (std::vector<int64_t>{6}));
+    EXPECT_EQ(y.to_host<float>(), (std::vector<float>{1, 2, 3, 4, 5, 6}));
+}
+
+TEST(TensorTest, InferShape) {
+    Tensor x({2, 3, 4}, DType::FP32, Device::Cpu);
+
+    EXPECT_EQ(x.view({2, 3, 4}).shape(), (std::vector<int64_t>{2, 3, 4}));
+    EXPECT_EQ(x.view({-1}).shape(), (std::vector<int64_t>{24}));
+    EXPECT_EQ(x.view({2, -1, 4}).shape(), (std::vector<int64_t>{2, 3, 4}));
+    EXPECT_EQ(x.view({-1, 2}).shape(), (std::vector<int64_t>{12, 2}));
+}
+
+TEST(TensorTest, InvalidShape) {
+    Tensor x({2, 3, 4}, DType::FP32, Device::Cpu);
+
+    EXPECT_THROW(x.view({2, 3}), std::invalid_argument);
+    EXPECT_THROW(x.view({5, -1}), std::invalid_argument);
+    EXPECT_THROW(x.view({-1, -1}), std::invalid_argument);
+    EXPECT_THROW(x.view({2, -2}), std::invalid_argument);
+    EXPECT_THROW(x.view({}), std::invalid_argument);
+    EXPECT_THROW(Tensor{}.view({1}), std::invalid_argument);
+}
+
+TEST(TensorTest, EmptyTensorView) {
+    Tensor x({0, 4}, DType::FP32, Device::Cpu);
+
+    auto y = x.view({0, 2, 2});
+    EXPECT_EQ(y.shape(), (std::vector<int64_t>{0, 2, 2}));
+    EXPECT_EQ(y.numel(), 0u);
+    EXPECT_EQ(x.data(), y.data());
+
+    EXPECT_EQ(x.view({-1}).shape(), (std::vector<int64_t>{0}));
+    EXPECT_EQ(x.view({2, -1}).shape(), (std::vector<int64_t>{2, 0}));
+    EXPECT_THROW(x.view({0, -1}), std::invalid_argument);
+}
+
+TEST(TensorTest, Reshape) {
+    auto x = Tensor::from_host({3, 4}, std::vector<float>(12, 1.0f), Device::Cpu);
+    auto y = x.reshape({2, 6});
+    auto z = x.reshape({-1, 2});
+
+    EXPECT_EQ(y.shape(), (std::vector<int64_t>{2, 6}));
+    EXPECT_EQ(z.shape(), (std::vector<int64_t>{6, 2}));
+    EXPECT_EQ(x.data(), y.data());
+    EXPECT_EQ(x.data(), z.data());
+}

@@ -39,6 +39,53 @@ size_t compute_numel(const std::vector<int64_t>& shape) {
     return n;
 }
 
+std::vector<int64_t> infer_shape(std::vector<int64_t> shape, size_t numel) {
+    if (shape.empty()) {
+        throw std::invalid_argument("empty shape is not supported");
+    }
+
+    int infer_idx = -1;
+    size_t known = 1;
+
+    for (size_t i = 0; i < shape.size(); ++i) {
+        const int64_t dim = shape[i];
+        if (dim == -1) {
+            if (infer_idx >= 0) {
+                throw std::invalid_argument("only one dimension can be inferred");
+            }
+            infer_idx = static_cast<int>(i);
+            continue;
+        }
+        if (dim < 0) {
+            throw std::invalid_argument("negative tensor dimension");
+        }
+        if (dim == 0) {
+            known = 0;
+            continue;
+        }
+        if (known != 0 && known > std::numeric_limits<size_t>::max() / static_cast<size_t>(dim)) {
+            throw std::overflow_error("tensor size overflow");
+        }
+        known *= static_cast<size_t>(dim);
+    }
+
+    if (infer_idx >= 0) {
+        if (known == 0) {
+            throw std::invalid_argument("cannot infer dimension when known product is zero");
+        }
+        if (numel % known != 0) {
+            throw std::invalid_argument("incompatible shape");
+        }
+        shape[static_cast<size_t>(infer_idx)] = static_cast<int64_t>(numel / known);
+        return shape;
+    }
+
+    if (compute_numel(shape) != numel) {
+        throw std::invalid_argument("incompatible shape");
+    }
+    return shape;
+}
+
 }  // namespace
 
 size_t Tensor::nbytes() const {
@@ -111,6 +158,23 @@ Tensor Tensor::clone() const {
         return {};
     }
     return copy_to(device());
+}
+
+Tensor Tensor::view(std::vector<int64_t> shape) const {
+    if (!storage_) {
+        throw std::invalid_argument("undefined tensor");
+    }
+
+    shape = infer_shape(std::move(shape), numel_);
+
+    Tensor result = *this;
+    result.shape_ = std::move(shape);
+    return result;
+}
+
+// TODO: diverge from view() once non-contiguous tensors need a copy path
+Tensor Tensor::reshape(std::vector<int64_t> shape) const {
+    return view(std::move(shape));
 }
 
 Tensor Tensor::copy_to(Device dst_device) const {

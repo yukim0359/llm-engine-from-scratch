@@ -73,6 +73,8 @@ public:
     int64_t size(int dim) const;
 
     Tensor clone() const;
+    Tensor view(std::vector<int64_t> shape) const;
+    Tensor reshape(std::vector<int64_t> shape) const;
     Tensor to(Device device) const;
     Tensor to(DType dtype) const;
     Tensor to(Device device, DType dtype) const;
