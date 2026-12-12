@@ -22,3 +22,8 @@ Tensor rope(const Tensor& x, const Tensor& position_ids, float theta = 10000.f);
 
 // Softmax over the last dim. Numerically stable (subtract max). FP32 accumulate.
 Tensor softmax(const Tensor& x);
+
+// Batched matmul on trailing 2 dims. Optional logical transpose and alpha scale.
+// FP32 accumulate via cublasGemmStridedBatchedEx; batch dims must match (no broadcast).
+Tensor matmul(const Tensor& a, const Tensor& b, bool transpose_a = false, bool transpose_b = false,
+              float alpha = 1.f);

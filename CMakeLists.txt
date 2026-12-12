@@ -31,6 +31,7 @@ add_library(engine
   src/ops/embedding.cu
   src/ops/rope.cu
   src/ops/softmax.cu
+  src/ops/matmul.cu
 )
 
 target_include_directories(engine PUBLIC include)

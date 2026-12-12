@@ -17,6 +17,7 @@ add_executable(engine_tests
   test_embedding.cpp
   test_rope.cpp
   test_softmax.cpp
+  test_matmul.cpp
 )
 
 target_link_libraries(engine_tests PRIVATE
