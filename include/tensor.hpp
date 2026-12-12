@@ -72,7 +72,15 @@ public:
     size_t nbytes() const;
     int64_t size(int dim) const;
 
+    Tensor clone() const;
+    Tensor to(Device device) const;
+    Tensor to(DType dtype) const;
+    Tensor to(Device device, DType dtype) const;
+
 private:
+    Tensor copy_to(Device device) const;
+    Tensor cast_to(DType dtype) const;
+
     static void copy_h2d(void* dst, const void* src, size_t nbytes);
     static void copy_d2h(void* dst, const void* src, size_t nbytes);
 

@@ -1,3 +1,4 @@
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -103,4 +104,63 @@ void Tensor::copy_d2h(void* dst, const void* src, size_t nbytes) {
     check_cuda(cudaMemcpyAsync(dst, src, nbytes, cudaMemcpyDeviceToHost, stream),
                "cudaMemcpyAsync D2H");
     check_cuda(cudaStreamSynchronize(stream), "stream sync after D2H");
+}
+
+Tensor Tensor::clone() const {
+    if (!storage_) {
+        return {};
+    }
+    return copy_to(device());
+}
+
+Tensor Tensor::copy_to(Device dst_device) const {
+    Tensor result(shape_, dtype_, dst_device);
+
+    const size_t bytes = nbytes();
+    if (bytes == 0) {
+        return result;
+    }
+
+    if (device() == Device::Cpu) {
+        if (dst_device == Device::Cpu) {
+            std::memcpy(result.data(), data(), bytes);
+        } else {
+            copy_h2d(result.data(), data(), bytes);
+        }
+    } else {
+        if (dst_device == Device::Cpu) {
+            copy_d2h(result.data(), data(), bytes);
+        } else {
+            check_cuda(cudaMemcpyAsync(result.data(), data(), bytes, cudaMemcpyDeviceToDevice,
+                                       get_cuda_context().stream()),
+                       "cudaMemcpyAsync D2D");
+        }
+    }
+
+    return result;
+}
+
+Tensor Tensor::to(Device device) const {
+    return to(device, dtype_);
+}
+
+Tensor Tensor::to(DType dtype) const {
+    return to(device(), dtype);
+}
+
+Tensor Tensor::to(Device dst_device, DType dst_dtype) const {
+    if (!storage_) {
+        throw std::invalid_argument("undefined tensor");
+    }
+
+    if (dst_device == device() && dst_dtype == dtype_) {
+        return *this;
+    }
+    if (dst_dtype == dtype_) {
+        return copy_to(dst_device);
+    }
+    if (dst_device == device()) {
+        return cast_to(dst_dtype);
+    }
+    return cast_to(dst_dtype).copy_to(dst_device);
 }

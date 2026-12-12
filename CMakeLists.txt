@@ -23,6 +23,7 @@ add_library(engine
   src/cuda_context.cu
   src/storage.cu
   src/tensor.cu
+  src/tensor_cast.cu
   src/ops/linear.cu
 )
 
