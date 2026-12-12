@@ -12,6 +12,7 @@ FetchContent_MakeAvailable(googletest)
 add_executable(engine_tests
   test_tensor.cpp
   test_linear.cpp
+  test_rmsnorm.cpp
 )
 
 target_link_libraries(engine_tests PRIVATE

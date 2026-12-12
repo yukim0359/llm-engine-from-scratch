@@ -26,6 +26,7 @@ add_library(engine
   src/tensor_cast.cu
   src/tensor_contiguous.cu
   src/ops/linear.cu
+  src/ops/rmsnorm.cu
 )
 
 target_include_directories(engine PUBLIC include)

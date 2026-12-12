@@ -1,0 +1,40 @@
+#pragma once
+
+#include <cuda_runtime.h>
+
+__device__ inline float warp_reduce_sum(float value) {
+    for (int offset = 16; offset > 0; offset /= 2) {
+        value += __shfl_down_sync(0xffffffffu, value, offset);
+    }
+    return value;
+}
+
+template <int BlockSize>
+__device__ float block_reduce_sum(float value) {
+    static_assert(BlockSize % 32 == 0, "BlockSize must be a multiple of warp size");
+    constexpr int kWarps = BlockSize / 32;
+    __shared__ float shared[kWarps];
+
+    const int lane = threadIdx.x & 31;
+    const int warp_id = threadIdx.x >> 5;
+
+    value = warp_reduce_sum(value);
+    if (lane == 0) {
+        shared[warp_id] = value;
+    }
+    __syncthreads();
+
+    value = (warp_id == 0 && lane < kWarps) ? shared[lane] : 0.f;
+    if (warp_id == 0) {
+        value = warp_reduce_sum(value);
+        if (lane == 0) {
+            shared[0] = value;
+        }
+    }
+    __syncthreads();
+    // Snapshot before return so a later reduce in this block cannot overwrite shared[0]
+    // while slower warps are still reading it.
+    const float result = shared[0];
+    __syncthreads();
+    return result;
+}
