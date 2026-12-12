@@ -106,18 +106,27 @@ Tensor linear(const Tensor& x, const Tensor& weight, const Tensor* bias) {
     if (x.dtype() != DType::FP32 && x.dtype() != DType::FP16 && x.dtype() != DType::BF16) {
         throw std::invalid_argument("unsupported linear dtype");
     }
-    if (x.shape().size() != 2 || weight.shape().size() != 2) {
-        throw std::invalid_argument("linear expects x[M,K] and weight[N,K]");
+    if (x.shape().empty() || weight.shape().size() != 2) {
+        throw std::invalid_argument("linear expects x[...,K] and weight[N,K]");
     }
 
-    const int64_t M64 = x.size(0);
-    const int64_t K64 = x.size(1);
+    const int64_t K64 = x.shape().back();
     const int64_t N64 = weight.size(0);
     if (weight.size(1) != K64) {
         throw std::invalid_argument("weight K does not match x K");
     }
 
-    const int M = checked_int(M64, "M");
+    // TODO: support K == 0 (empty reduction: zeros, optional bias without GEMM).
+    if (K64 == 0) {
+        throw std::invalid_argument("linear requires K > 0");
+    }
+
+    const size_t rows = x.numel() / static_cast<size_t>(K64);
+    if (rows > static_cast<size_t>(std::numeric_limits<int>::max())) {
+        throw std::overflow_error("M does not fit in int");
+    }
+
+    const int M = static_cast<int>(rows);
     const int K = checked_int(K64, "K");
     const int N = checked_int(N64, "N");
 
@@ -128,13 +137,10 @@ Tensor linear(const Tensor& x, const Tensor& weight, const Tensor* bias) {
         }
     }
 
-    // TODO: support K == 0 (empty reduction: zeros, optional bias without GEMM).
-    if (K == 0) {
-        throw std::invalid_argument("linear requires K > 0");
-    }
-
     const DType dtype = x.dtype();
-    Tensor y({M64, N64}, dtype, Device::Cuda);
+    auto output_shape = x.shape();
+    output_shape.back() = N64;
+    Tensor y(std::move(output_shape), dtype, Device::Cuda);
     if (M == 0 || N == 0) {
         return y;
     }

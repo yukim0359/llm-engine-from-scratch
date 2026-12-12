@@ -5,19 +5,13 @@
 #include <cmath>
 #include <cstdint>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "ops.hpp"
 #include "test_utils.hpp"
 
 namespace {
-
-struct ShapeCase {
-    int64_t M;
-    int64_t N;
-    int64_t K;
-    const char* name;
-};
 
 template <typename T>
 std::vector<double> cpu_linear(const std::vector<T>& x, const std::vector<T>& w,
@@ -40,23 +34,32 @@ std::vector<double> cpu_linear(const std::vector<T>& x, const std::vector<T>& w,
 }
 
 template <typename T>
-void run_case(const ShapeCase& shape, bool has_bias, uint32_t seed = 0) {
-    SCOPED_TRACE(shape.name);
+void run_case(std::vector<int64_t> x_shape, int64_t N, bool has_bias, uint32_t seed = 0) {
+    SCOPED_TRACE(::testing::PrintToString(x_shape));
+    SCOPED_TRACE(N);
     SCOPED_TRACE(has_bias ? "bias" : "no bias");
 
-    const int64_t M = shape.M;
-    const int64_t N = shape.N;
-    const int64_t K = shape.K;
+    ASSERT_FALSE(x_shape.empty());
+    const int64_t K = x_shape.back();
+    size_t x_numel = 1;
+    for (int64_t dim : x_shape) {
+        x_numel *= static_cast<size_t>(dim);
+    }
+    const int64_t M = K == 0 ? 0 : static_cast<int64_t>(x_numel / static_cast<size_t>(K));
+
     constexpr DType dtype = DTypeTraits<T>::value;
     const auto [atol, rtol] = tolerances(dtype);
 
-    const auto x_host = random_vector<T>(static_cast<size_t>(M * K), seed);
+    const auto x_host = random_vector<T>(x_numel, seed);
     const auto w_host = random_vector<T>(static_cast<size_t>(N * K), seed + 1);
     const auto b_host = random_vector<T>(static_cast<size_t>(N), seed + 2);
 
     const auto expected = cpu_linear(x_host, w_host, has_bias ? &b_host : nullptr, M, N, K);
 
-    Tensor x = Tensor::from_host({M, K}, x_host, Device::Cuda);
+    auto y_shape = x_shape;
+    y_shape.back() = N;
+
+    Tensor x = Tensor::from_host(std::move(x_shape), x_host, Device::Cuda);
     Tensor w = Tensor::from_host({N, K}, w_host, Device::Cuda);
     Tensor b;
     if (has_bias) {
@@ -65,7 +68,7 @@ void run_case(const ShapeCase& shape, bool has_bias, uint32_t seed = 0) {
 
     Tensor y = linear(x, w, has_bias ? &b : nullptr);
 
-    ASSERT_EQ(y.shape(), (std::vector<int64_t>{M, N}));
+    ASSERT_EQ(y.shape(), y_shape);
     ASSERT_EQ(y.dtype(), dtype);
     ASSERT_EQ(y.device(), Device::Cuda);
 
@@ -87,26 +90,45 @@ using LinearTypes = ::testing::Types<float, __half, __nv_bfloat16>;
 TYPED_TEST_SUITE(LinearTest, LinearTypes);
 
 TYPED_TEST(LinearTest, NonSquare) {
-    run_case<TypeParam>({3, 7, 5, "nonsquare"}, false);
-    run_case<TypeParam>({3, 7, 5, "nonsquare"}, true);
+    run_case<TypeParam>({3, 5}, 7, false);
+    run_case<TypeParam>({3, 5}, 7, true);
 }
 
 TYPED_TEST(LinearTest, Decode) {
-    run_case<TypeParam>({1, 64, 128, "decode"}, false);
-    run_case<TypeParam>({1, 64, 128, "decode"}, true);
+    run_case<TypeParam>({1, 128}, 64, false);
+    run_case<TypeParam>({1, 128}, 64, true);
 }
 
 TYPED_TEST(LinearTest, Prefill) {
-    run_case<TypeParam>({32, 128, 64, "prefill"}, false);
-    run_case<TypeParam>({32, 128, 64, "prefill"}, true);
+    run_case<TypeParam>({32, 64}, 128, false);
+    run_case<TypeParam>({32, 64}, 128, true);
 }
 
 TYPED_TEST(LinearTest, EmptyInput) {
-    run_case<TypeParam>({0, 7, 5, "empty_input"}, false);
+    run_case<TypeParam>({0, 5}, 7, false);
 }
 
 TYPED_TEST(LinearTest, EmptyOutput) {
-    run_case<TypeParam>({3, 0, 5, "empty_output"}, false);
+    run_case<TypeParam>({3, 5}, 0, false);
+}
+
+TYPED_TEST(LinearTest, VectorInput) {
+    run_case<TypeParam>({4}, 5, false);
+    run_case<TypeParam>({4}, 5, true);
+}
+
+TYPED_TEST(LinearTest, BatchedInput) {
+    run_case<TypeParam>({2, 3, 4}, 5, false);
+    run_case<TypeParam>({2, 3, 4}, 5, true);
+}
+
+TYPED_TEST(LinearTest, HigherRankInput) {
+    run_case<TypeParam>({2, 3, 4, 5}, 7, false);
+    run_case<TypeParam>({2, 3, 4, 5}, 7, true);
+}
+
+TYPED_TEST(LinearTest, EmptyBatchedInput) {
+    run_case<TypeParam>({2, 0, 4}, 5, false);
 }
 
 TEST(LinearErrorTest, IncompatibleShape) {
@@ -131,8 +153,14 @@ TEST(LinearErrorTest, NonContiguous) {
     Tensor x({3, 4}, DType::FP32, Device::Cuda);
     Tensor w({5, 4}, DType::FP32, Device::Cuda);
 
-    EXPECT_THROW(linear(x.transpose(0, 1), w, nullptr), std::invalid_argument);
-    EXPECT_THROW(linear(x, w.transpose(0, 1), nullptr), std::invalid_argument);
+    auto xt = Tensor({4, 3}, DType::FP32, Device::Cuda).transpose(0, 1);
+    auto wt = Tensor({4, 5}, DType::FP32, Device::Cuda).transpose(0, 1);
+
+    ASSERT_FALSE(xt.is_contiguous());
+    ASSERT_FALSE(wt.is_contiguous());
+
+    EXPECT_THROW(linear(xt, w, nullptr), std::invalid_argument);
+    EXPECT_THROW(linear(x, wt, nullptr), std::invalid_argument);
 }
 
 TEST(LinearErrorTest, InvalidBias) {
@@ -158,6 +186,6 @@ TEST(LinearErrorTest, ZeroK) {
 }
 
 TEST(LinearCacheTest, ReusesHeuristic) {
-    run_case<float>({8, 16, 32, "cache_a"}, true, 0);
-    run_case<float>({8, 16, 32, "cache_b"}, true, 100);
+    run_case<float>({8, 32}, 16, true, 0);
+    run_case<float>({8, 32}, 16, true, 100);
 }
