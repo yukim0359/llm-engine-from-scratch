@@ -254,9 +254,80 @@ TEST(TensorTest, IsContiguous) {
     EXPECT_TRUE(x.is_contiguous());
     EXPECT_TRUE(Tensor({0, 4}, DType::FP32, Device::Cpu).is_contiguous());
     EXPECT_FALSE(Tensor{}.is_contiguous());
+
+    EXPECT_FALSE(x.transpose(0, 1).is_contiguous());
+    EXPECT_TRUE(Tensor({3, 1, 4}, DType::FP32, Device::Cpu).transpose(0, 1).is_contiguous());
 }
 
 TEST(TensorTest, StrideOverflow) {
     constexpr int64_t huge = static_cast<int64_t>(1) << 40;
     EXPECT_THROW(Tensor({0, huge, huge}, DType::FP32, Device::Cpu), std::overflow_error);
+}
+
+TEST(TensorTest, Transpose) {
+    Tensor x({3, 4}, DType::FP32, Device::Cpu);
+    auto y = x.transpose(0, 1);
+
+    EXPECT_EQ(y.shape(), (std::vector<int64_t>{4, 3}));
+    EXPECT_EQ(y.strides(), (std::vector<size_t>{1, 4}));
+    EXPECT_EQ(y.data(), x.data());
+    EXPECT_EQ(y.numel(), x.numel());
+    EXPECT_FALSE(y.is_contiguous());
+    EXPECT_TRUE(y.transpose(0, 1).is_contiguous());
+}
+
+TEST(TensorTest, TransposeTwice) {
+    Tensor x({2, 3, 4}, DType::FP32, Device::Cpu);
+    auto y = x.transpose(0, 2).transpose(0, 2);
+
+    EXPECT_EQ(y.shape(), x.shape());
+    EXPECT_EQ(y.strides(), x.strides());
+    EXPECT_EQ(y.data(), x.data());
+    EXPECT_TRUE(y.is_contiguous());
+}
+
+TEST(TensorTest, Permute) {
+    Tensor x({2, 3, 4}, DType::FP32, Device::Cpu);
+    auto y = x.permute({2, 0, 1});
+
+    EXPECT_EQ(y.shape(), (std::vector<int64_t>{4, 2, 3}));
+    EXPECT_EQ(y.strides(), (std::vector<size_t>{1, 12, 4}));
+    EXPECT_EQ(y.data(), x.data());
+    EXPECT_EQ(y.numel(), x.numel());
+    EXPECT_FALSE(y.is_contiguous());
+}
+
+TEST(TensorTest, InvalidTranspose) {
+    Tensor x({2, 3, 4}, DType::FP32, Device::Cpu);
+
+    EXPECT_THROW(x.transpose(-1, 0), std::out_of_range);
+    EXPECT_THROW(x.transpose(0, 3), std::out_of_range);
+    EXPECT_THROW(Tensor{}.transpose(0, 1), std::invalid_argument);
+}
+
+TEST(TensorTest, InvalidPermute) {
+    Tensor x({2, 3, 4}, DType::FP32, Device::Cpu);
+
+    EXPECT_THROW(x.permute({0, 1}), std::invalid_argument);
+    EXPECT_THROW(x.permute({0, 1, 1}), std::invalid_argument);
+    EXPECT_THROW(x.permute({0, 1, 3}), std::out_of_range);
+    EXPECT_THROW(x.permute({-1, 0, 1}), std::out_of_range);
+    EXPECT_THROW(Tensor{}.permute({}), std::invalid_argument);
+}
+
+TEST(TensorTest, NonContiguousRejected) {
+    auto x = Tensor::from_host({2, 3}, std::vector<float>{1, 2, 3, 4, 5, 6}, Device::Cpu);
+    auto y = x.transpose(0, 1);
+
+    EXPECT_THROW(y.clone(), std::invalid_argument);
+    EXPECT_THROW(y.to_host<float>(), std::invalid_argument);
+    EXPECT_THROW(y.view({6}), std::invalid_argument);
+    EXPECT_THROW(y.reshape({6}), std::invalid_argument);
+    EXPECT_THROW(y.to(DType::FP16), std::invalid_argument);
+    EXPECT_THROW(y.to(Device::Cuda), std::invalid_argument);
+
+    // Same device/dtype .to() only shares metadata.
+    auto z = y.to(Device::Cpu);
+    EXPECT_EQ(z.data(), y.data());
+    EXPECT_EQ(z.strides(), y.strides());
 }

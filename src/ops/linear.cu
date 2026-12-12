@@ -96,6 +96,10 @@ Tensor linear(const Tensor& x, const Tensor& weight, const Tensor* bias) {
     if (x.device() != Device::Cuda || weight.device() != Device::Cuda) {
         throw std::invalid_argument("linear expects CUDA tensors");
     }
+    if (!x.is_contiguous() || !weight.is_contiguous() ||
+        (bias != nullptr && !bias->is_contiguous())) {
+        throw std::invalid_argument("requires contiguous tensor");
+    }
     if (x.dtype() != weight.dtype()) {
         throw std::invalid_argument("linear dtype mismatch");
     }

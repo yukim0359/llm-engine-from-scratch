@@ -127,6 +127,14 @@ TEST(LinearErrorTest, DeviceMismatch) {
     EXPECT_THROW(linear(x, w, nullptr), std::invalid_argument);
 }
 
+TEST(LinearErrorTest, NonContiguous) {
+    Tensor x({3, 4}, DType::FP32, Device::Cuda);
+    Tensor w({5, 4}, DType::FP32, Device::Cuda);
+
+    EXPECT_THROW(linear(x.transpose(0, 1), w, nullptr), std::invalid_argument);
+    EXPECT_THROW(linear(x, w.transpose(0, 1), nullptr), std::invalid_argument);
+}
+
 TEST(LinearErrorTest, InvalidBias) {
     Tensor x({3, 4}, DType::FP32, Device::Cuda);
     Tensor w({5, 4}, DType::FP32, Device::Cuda);

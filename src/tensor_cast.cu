@@ -51,6 +51,10 @@ void cast_elements(const Tensor& src, Tensor& dst) {
 }  // namespace
 
 Tensor Tensor::cast_to(DType dtype) const {
+    if (!is_contiguous()) {
+        throw std::invalid_argument("requires contiguous tensor");
+    }
+
     return dispatch_float(dtype_, [&]<typename Src>() {
         return dispatch_float(dtype, [&]<typename Dst>() {
             Tensor result(shape_, dtype, device());

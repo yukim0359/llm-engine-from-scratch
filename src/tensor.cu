@@ -1,8 +1,10 @@
+#include <algorithm>
 #include <cstring>
 #include <limits>
 #include <memory>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 #include "cuda_check.hpp"
 #include "cuda_context.hpp"
@@ -218,7 +220,7 @@ Tensor Tensor::clone() const {
 
 Tensor Tensor::view(std::vector<int64_t> shape) const {
     if (!is_contiguous()) {
-        throw std::invalid_argument("view requires contiguous tensor");
+        throw std::invalid_argument("requires contiguous tensor");
     }
 
     shape = infer_shape(std::move(shape), numel_);
@@ -234,7 +236,55 @@ Tensor Tensor::reshape(std::vector<int64_t> shape) const {
     return view(std::move(shape));
 }
 
+Tensor Tensor::transpose(int dim0, int dim1) const {
+    if (!storage_) {
+        throw std::invalid_argument("undefined tensor");
+    }
+
+    size(dim0);
+    size(dim1);
+
+    Tensor result = *this;
+    std::swap(result.shape_[static_cast<size_t>(dim0)], result.shape_[static_cast<size_t>(dim1)]);
+    std::swap(result.strides_[static_cast<size_t>(dim0)],
+              result.strides_[static_cast<size_t>(dim1)]);
+    return result;
+}
+
+Tensor Tensor::permute(const std::vector<int>& dims) const {
+    if (!storage_) {
+        throw std::invalid_argument("undefined tensor");
+    }
+
+    const size_t rank = shape_.size();
+    if (dims.size() != rank) {
+        throw std::invalid_argument("permute rank mismatch");
+    }
+
+    std::vector<bool> seen(rank, false);
+    Tensor result = *this;
+
+    for (size_t i = 0; i < rank; ++i) {
+        const int d = dims[i];
+        if (d < 0 || static_cast<size_t>(d) >= rank) {
+            throw std::out_of_range("invalid permute dimension");
+        }
+        if (seen[static_cast<size_t>(d)]) {
+            throw std::invalid_argument("duplicate permute dimension");
+        }
+        seen[static_cast<size_t>(d)] = true;
+        result.shape_[i] = shape_[static_cast<size_t>(d)];
+        result.strides_[i] = strides_[static_cast<size_t>(d)];
+    }
+
+    return result;
+}
+
 Tensor Tensor::copy_to(Device dst_device) const {
+    if (!is_contiguous()) {
+        throw std::invalid_argument("requires contiguous tensor");
+    }
+
     Tensor result(shape_, dtype_, dst_device);
 
     const size_t bytes = nbytes();
