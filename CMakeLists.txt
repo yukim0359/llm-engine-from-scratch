@@ -29,6 +29,7 @@ add_library(engine
   src/ops/rmsnorm.cu
   src/ops/elementwise.cu
   src/ops/embedding.cu
+  src/ops/rope.cu
 )
 
 target_include_directories(engine PUBLIC include)

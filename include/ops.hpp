@@ -16,3 +16,6 @@ Tensor silu(const Tensor& x);
 
 // Gather weight rows by token ids. ids: INT32 [...], weight: [V, D] -> [..., D].
 Tensor embedding(const Tensor& ids, const Tensor& weight);
+
+// Split-half RoPE on x[B,S,H,D] with position_ids[B,S]. D must be positive even.
+Tensor rope(const Tensor& x, const Tensor& position_ids, float theta = 10000.f);
