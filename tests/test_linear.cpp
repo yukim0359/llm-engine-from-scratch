@@ -2,7 +2,6 @@
 #include <cuda_fp16.h>
 #include <gtest/gtest.h>
 
-#include <cmath>
 #include <cstdint>
 #include <stdexcept>
 #include <utility>
@@ -48,7 +47,6 @@ void run_case(std::vector<int64_t> x_shape, int64_t N, bool has_bias, uint32_t s
     const int64_t M = K == 0 ? 0 : static_cast<int64_t>(x_numel / static_cast<size_t>(K));
 
     constexpr DType dtype = DTypeTraits<T>::value;
-    const auto [atol, rtol] = tolerances(dtype);
 
     const auto x_host = random_vector<T>(x_numel, seed);
     const auto w_host = random_vector<T>(static_cast<size_t>(N * K), seed + 1);
@@ -71,14 +69,7 @@ void run_case(std::vector<int64_t> x_shape, int64_t N, bool has_bias, uint32_t s
     ASSERT_EQ(y.shape(), y_shape);
     ASSERT_EQ(y.dtype(), dtype);
     ASSERT_EQ(y.device(), Device::Cuda);
-
-    const auto actual = y.to_host<T>();
-    ASSERT_EQ(actual.size(), expected.size());
-
-    for (size_t i = 0; i < expected.size(); ++i) {
-        EXPECT_NEAR(to_f32(actual[i]), expected[i], atol + rtol * std::abs(expected[i]))
-            << "index = " << i;
-    }
+    expect_near_vec(y.to_host<T>(), expected);
 }
 
 }  // namespace

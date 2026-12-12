@@ -47,7 +47,6 @@ void run_case(std::vector<int64_t> x_shape, uint32_t seed = 0, float eps = 1e-6f
     const int64_t M = static_cast<int64_t>(x_numel / static_cast<size_t>(K));
 
     constexpr DType dtype = DTypeTraits<T>::value;
-    const auto [atol, rtol] = tolerances(dtype);
 
     const auto x_host = random_vector<T>(x_numel, seed);
     const auto w_host = random_vector<T>(static_cast<size_t>(K), seed + 1);
@@ -61,13 +60,7 @@ void run_case(std::vector<int64_t> x_shape, uint32_t seed = 0, float eps = 1e-6f
     ASSERT_EQ(y.shape(), shape);
     ASSERT_EQ(y.dtype(), dtype);
     ASSERT_EQ(y.device(), Device::Cuda);
-
-    const auto actual = y.to_host<T>();
-    ASSERT_EQ(actual.size(), expected.size());
-    for (size_t i = 0; i < expected.size(); ++i) {
-        EXPECT_NEAR(to_f32(actual[i]), expected[i], atol + rtol * std::abs(expected[i]))
-            << "index = " << i;
-    }
+    expect_near_vec(y.to_host<T>(), expected);
 }
 
 }  // namespace
@@ -104,22 +97,13 @@ TYPED_TEST(RmsNormTest, EmptyInput) {
 }
 
 TYPED_TEST(RmsNormTest, AllZeros) {
-    constexpr DType dtype = DTypeTraits<TypeParam>::value;
-    const auto [atol, rtol] = tolerances(dtype);
-
     const std::vector<TypeParam> x_host(16, from_f32<TypeParam>(0.f));
     const auto w_host = random_vector<TypeParam>(16, 1);
     const auto expected = cpu_rmsnorm(x_host, w_host, 1, 16, 1e-6f);
 
     Tensor x = Tensor::from_host({1, 16}, x_host, Device::Cuda);
     Tensor w = Tensor::from_host({16}, w_host, Device::Cuda);
-    const auto actual = rmsnorm(x, w).to_host<TypeParam>();
-
-    ASSERT_EQ(actual.size(), expected.size());
-    for (size_t i = 0; i < expected.size(); ++i) {
-        EXPECT_NEAR(to_f32(actual[i]), expected[i], atol + rtol * std::abs(expected[i]))
-            << "index = " << i;
-    }
+    expect_near_vec(rmsnorm(x, w).to_host<TypeParam>(), expected);
 }
 
 TEST(RmsNormErrorTest, WeightShapeMismatch) {

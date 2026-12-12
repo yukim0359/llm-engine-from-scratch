@@ -13,6 +13,7 @@ add_executable(engine_tests
   test_tensor.cpp
   test_linear.cpp
   test_rmsnorm.cpp
+  test_elementwise.cpp
 )
 
 target_link_libraries(engine_tests PRIVATE

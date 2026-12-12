@@ -1,6 +1,16 @@
 #pragma once
 
+#include <algorithm>
+#include <cstddef>
+
 #include <cuda_runtime.h>
+
+inline int elementwise_grid_size(size_t n, int block_size = 256) {
+    if (n == 0) {
+        return 0;
+    }
+    return static_cast<int>(std::min<size_t>((n - 1) / static_cast<size_t>(block_size) + 1, 4096));
+}
 
 __device__ inline float warp_reduce_sum(float value) {
     for (int offset = 16; offset > 0; offset /= 2) {

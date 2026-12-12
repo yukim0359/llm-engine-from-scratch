@@ -1,11 +1,11 @@
 #include <cuda_bf16.h>
 #include <cuda_fp16.h>
 
-#include <algorithm>
 #include <cstddef>
 
 #include "cuda_check.hpp"
 #include "cuda_context.hpp"
+#include "cuda_utils.cuh"
 #include "dtype_dispatch.hpp"
 #include "tensor.hpp"
 
@@ -41,9 +41,8 @@ void cast_elements(const Tensor& src, Tensor& dst) {
         }
     } else {
         constexpr int block = 256;
-        const int grid =
-            static_cast<int>(std::min<size_t>((n + static_cast<size_t>(block) - 1) / block, 4096));
-        cast_kernel<Src, Dst><<<grid, block, 0, get_cuda_context().stream()>>>(s, d, n);
+        cast_kernel<Src, Dst>
+            <<<elementwise_grid_size(n, block), block, 0, get_cuda_context().stream()>>>(s, d, n);
         check_cuda(cudaGetLastError(), "cast_kernel launch");
     }
 }

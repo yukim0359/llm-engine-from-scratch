@@ -1,9 +1,9 @@
-#include <algorithm>
 #include <cstddef>
 #include <stdexcept>
 
 #include "cuda_check.hpp"
 #include "cuda_context.hpp"
+#include "cuda_utils.cuh"
 #include "dtype_dispatch.hpp"
 #include "tensor.hpp"
 
@@ -73,9 +73,9 @@ void copy_contiguous(const Tensor& src, Tensor& dst, const TensorLayout& layout)
     }
 
     constexpr int block = 256;
-    const int grid =
-        static_cast<int>(std::min<size_t>((n + static_cast<size_t>(block) - 1) / block, 4096));
-    contiguous_kernel<T><<<grid, block, 0, get_cuda_context().stream()>>>(s, d, n, layout);
+    contiguous_kernel<T>
+        <<<elementwise_grid_size(n, block), block, 0, get_cuda_context().stream()>>>(s, d, n,
+                                                                                     layout);
     check_cuda(cudaGetLastError(), "contiguous_kernel launch");
 }
 

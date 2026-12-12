@@ -2,7 +2,9 @@
 
 #include <cuda_bf16.h>
 #include <cuda_fp16.h>
+#include <gtest/gtest.h>
 
+#include <cmath>
 #include <cstdint>
 #include <random>
 #include <stdexcept>
@@ -67,5 +69,16 @@ inline Tolerance tolerances(DType dtype) {
             return {1e-3, 1e-2};
         default:
             throw std::invalid_argument("unsupported dtype");
+    }
+}
+
+template <typename T>
+void expect_near_vec(const std::vector<T>& actual, const std::vector<double>& expected) {
+    const auto [atol, rtol] = tolerances(DTypeTraits<T>::value);
+
+    ASSERT_EQ(actual.size(), expected.size());
+    for (size_t i = 0; i < expected.size(); ++i) {
+        EXPECT_NEAR(to_f32(actual[i]), expected[i], atol + rtol * std::abs(expected[i]))
+            << "index = " << i;
     }
 }

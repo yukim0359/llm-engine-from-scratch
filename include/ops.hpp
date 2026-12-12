@@ -8,3 +8,8 @@ Tensor linear(const Tensor& x, const Tensor& weight, const Tensor* bias = nullpt
 
 // y_i = x_i / sqrt(mean(x^2) + eps) * weight_i over the last dim. FP32 accumulate.
 Tensor rmsnorm(const Tensor& x, const Tensor& weight, float eps = 1e-6f);
+
+// Elementwise ops; same shape/dtype/device; FP32 accumulate.
+Tensor add(const Tensor& x, const Tensor& y);
+Tensor mul(const Tensor& x, const Tensor& y);
+Tensor silu(const Tensor& x);

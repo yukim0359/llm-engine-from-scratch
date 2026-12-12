@@ -27,6 +27,7 @@ add_library(engine
   src/tensor_contiguous.cu
   src/ops/linear.cu
   src/ops/rmsnorm.cu
+  src/ops/elementwise.cu
 )
 
 target_include_directories(engine PUBLIC include)
