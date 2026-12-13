@@ -10,6 +10,8 @@
 #include "model.hpp"
 #include "op_checks.hpp"
 
+namespace llm {
+
 inline void validate_config(const ModelConfig& config) {
     if (config.num_hidden_layers < 0) {
         throw std::invalid_argument("num_hidden_layers must be non-negative");
@@ -73,3 +75,5 @@ inline void validate_block_weights(const TransformerBlockWeights& w, const Model
     require_weight(w.mlp.up_proj, "up_proj", {I, C}, dtype);
     require_weight(w.mlp.down_proj, "down_proj", {C, I}, dtype);
 }
+
+}  // namespace llm

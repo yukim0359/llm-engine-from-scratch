@@ -10,6 +10,8 @@
 #include "op_checks.hpp"
 #include "ops.hpp"
 
+namespace llm {
+
 namespace {
 
 int checked_int(int64_t value, const char* name) {
@@ -94,3 +96,5 @@ Tensor matmul(const Tensor& a, const Tensor& b, bool transpose_a, bool transpose
 
     return out;
 }
+
+}  // namespace llm

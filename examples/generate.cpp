@@ -5,6 +5,8 @@
 #include "model_loader.hpp"
 #include "tokenizer.hpp"
 
+using namespace llm;
+
 int main(int argc, char** argv) {
     if (argc != 3) {
         std::cerr << "Usage: generate <model_dir> <prompt>\n";

@@ -4,6 +4,8 @@
 #include "op_checks.hpp"
 #include "ops.hpp"
 
+namespace llm {
+
 namespace {
 
 Tensor self_attention(const Tensor& x, const Tensor& position_ids, const AttentionWeights& w,
@@ -74,3 +76,5 @@ Tensor transformer_block(const Tensor& x, const Tensor& position_ids,
     h = rmsnorm(r, w.post_attention_layernorm, config.rms_norm_eps);
     return add(r, mlp(h, w.mlp));
 }
+
+}  // namespace llm

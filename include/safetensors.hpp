@@ -8,6 +8,8 @@
 
 #include "tensor.hpp"
 
+namespace llm {
+
 struct TensorInfo {
     DType dtype = DType::FP32;
     std::vector<int64_t> shape;
@@ -27,3 +29,5 @@ private:
     uint64_t data_start_ = 0;
     std::unordered_map<std::string, TensorInfo> entries_;
 };
+
+}  // namespace llm

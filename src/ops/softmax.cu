@@ -8,6 +8,8 @@
 #include "op_checks.hpp"
 #include "ops.hpp"
 
+namespace llm {
+
 namespace {
 
 constexpr int kBlockSize = 256;
@@ -78,3 +80,5 @@ Tensor softmax(const Tensor& x) {
 
     return y;
 }
+
+}  // namespace llm

@@ -10,6 +10,8 @@
 #include "op_checks.hpp"
 #include "ops.hpp"
 
+namespace llm {
+
 namespace {
 
 constexpr unsigned kMaxGridY = 65535u;
@@ -114,3 +116,5 @@ Tensor rope(const Tensor& x, const Tensor& position_ids, float theta) {
 
     return y;
 }
+
+}  // namespace llm

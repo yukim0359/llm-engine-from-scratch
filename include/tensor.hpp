@@ -14,6 +14,8 @@
 #include "storage.hpp"
 #include "types.hpp"
 
+namespace llm {
+
 template <typename T>
 struct DTypeTraits {
     static_assert(sizeof(T) == 0, "unsupported host type for Tensor");
@@ -152,3 +154,5 @@ std::vector<T> Tensor::to_host() const {
     }
     return host;
 }
+
+}  // namespace llm

@@ -2,6 +2,8 @@
 
 #include <stdexcept>
 
+namespace llm {
+
 Tokenizer::Tokenizer(const std::filesystem::path& path) {
     const auto status = processor_.Load(path.string());
     if (!status.ok()) {
@@ -60,3 +62,5 @@ int32_t Tokenizer::eos_id() const {
 int32_t Tokenizer::vocab_size() const {
     return processor_.GetPieceSize();
 }
+
+}  // namespace llm

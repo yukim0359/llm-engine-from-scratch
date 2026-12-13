@@ -12,6 +12,8 @@
 
 #include "tensor.hpp"
 
+using namespace llm;
+
 inline float to_f32(float v) {
     return v;
 }

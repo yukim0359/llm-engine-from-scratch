@@ -4,6 +4,8 @@
 #include "cuda_check.hpp"
 #include "cuda_context.hpp"
 
+namespace llm {
+
 namespace {
 
 size_t hash_combine(size_t seed, size_t value) noexcept {
@@ -100,3 +102,5 @@ CudaContext& get_cuda_context() {
     static thread_local CudaContext ctx;
     return ctx;
 }
+
+}  // namespace llm

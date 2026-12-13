@@ -9,6 +9,8 @@
 #include "op_checks.hpp"
 #include "ops.hpp"
 
+namespace llm {
+
 namespace {
 
 constexpr int kBlockSize = 256;
@@ -88,3 +90,5 @@ Tensor rmsnorm(const Tensor& x, const Tensor& weight, float eps) {
 
     return y;
 }
+
+}  // namespace llm

@@ -5,6 +5,8 @@
 
 #include "tensor.hpp"
 
+namespace llm {
+
 inline void require_cuda(const Tensor& t, const char* name) {
     if (t.device() != Device::Cuda) {
         throw std::invalid_argument(std::string(name) + " must be CUDA");
@@ -32,3 +34,5 @@ inline void require_cuda_contiguous_floating(const Tensor& t, const char* name) 
     require_cuda_contiguous(t, name);
     require_floating(t, name);
 }
+
+}  // namespace llm

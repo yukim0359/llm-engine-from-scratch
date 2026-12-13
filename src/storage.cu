@@ -4,6 +4,8 @@
 #include "cuda_check.hpp"
 #include "storage.hpp"
 
+namespace llm {
+
 Storage::Storage(size_t nbytes, Device device) : nbytes_(nbytes), device_(device) {
     if (nbytes_ == 0) {
         return;
@@ -30,3 +32,5 @@ Storage::~Storage() {
         std::free(data_);
     }
 }
+
+}  // namespace llm

@@ -2,6 +2,8 @@
 
 #include "types.hpp"
 
+namespace llm {
+
 size_t dtype_nbytes(DType dtype) {
     switch (dtype) {
         case DType::FP32:
@@ -13,3 +15,5 @@ size_t dtype_nbytes(DType dtype) {
     }
     throw std::invalid_argument("unknown dtype");
 }
+
+}  // namespace llm

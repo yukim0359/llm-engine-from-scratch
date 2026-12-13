@@ -8,6 +8,8 @@
 
 #include "config_loader.hpp"
 
+using namespace llm;
+
 namespace {
 
 namespace fs = std::filesystem;

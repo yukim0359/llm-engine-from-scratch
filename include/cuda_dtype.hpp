@@ -6,6 +6,8 @@
 
 #include "types.hpp"
 
+namespace llm {
+
 inline cudaDataType_t to_cuda_dtype(DType dtype) {
     switch (dtype) {
         case DType::FP32:
@@ -19,3 +21,5 @@ inline cudaDataType_t to_cuda_dtype(DType dtype) {
     }
     throw std::invalid_argument("unsupported dtype");
 }
+
+}  // namespace llm

@@ -7,6 +7,8 @@
 
 #include "tokenizer.hpp"
 
+using namespace llm;
+
 namespace {
 
 namespace fs = std::filesystem;

@@ -10,6 +10,8 @@
 #include "op_checks.hpp"
 #include "ops.hpp"
 
+namespace llm {
+
 namespace {
 
 constexpr int kBlockSize = 256;
@@ -70,3 +72,5 @@ Tensor embedding(const Tensor& ids, const Tensor& weight) {
 
     return out;
 }
+
+}  // namespace llm

@@ -9,6 +9,8 @@
 
 #include "types.hpp"
 
+namespace llm {
+
 struct GemmKey {
     int M = 0;
     int N = 0;
@@ -59,3 +61,5 @@ private:
 };
 
 CudaContext& get_cuda_context();
+
+}  // namespace llm

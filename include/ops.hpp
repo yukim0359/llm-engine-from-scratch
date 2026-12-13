@@ -2,6 +2,8 @@
 
 #include "tensor.hpp"
 
+namespace llm {
+
 // y = x @ W^T (+ b). weight is [N, K] (PyTorch nn.Linear). nullptr bias skips the add.
 // FP32 / FP16 / BF16; cuBLASLt matmul with FP32 accumulate; bias fused via EPILOGUE_BIAS.
 Tensor linear(const Tensor& x, const Tensor& weight, const Tensor* bias = nullptr);
@@ -33,3 +35,5 @@ void causal_mask_(Tensor& scores, int64_t query_start);
 
 // Multi-head / GQA / MQA attention. q[B,Sq,Hq,D], k/v[B,Sk,Hkv,D] -> [B,Sq,Hq,D].
 Tensor attention(const Tensor& q, const Tensor& k, const Tensor& v, bool causal = true);
+
+}  // namespace llm

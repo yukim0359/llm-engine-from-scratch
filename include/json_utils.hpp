@@ -5,6 +5,8 @@
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 
+namespace llm {
+
 // Strict non-negative integer parse: rejects floats like 2048.5.
 inline uint64_t parse_uint64(const nlohmann::json& j) {
     if (j.is_number_unsigned()) {
@@ -26,3 +28,5 @@ inline int64_t parse_nonnegative_int64(const nlohmann::json& j) {
     }
     return static_cast<int64_t>(value);
 }
+
+}  // namespace llm

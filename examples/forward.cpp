@@ -7,6 +7,8 @@
 
 #include "model_loader.hpp"
 
+using namespace llm;
+
 int main(int argc, char** argv) {
     if (argc != 3) {
         std::cerr << "Usage: forward <model_dir> <output>\n";

@@ -7,6 +7,8 @@
 #include "config_loader.hpp"
 #include "safetensors.hpp"
 
+namespace llm {
+
 Model load_model(const std::filesystem::path& dir, std::optional<DType> dtype) {
     const CheckpointConfig checkpoint = load_config(dir / "config.json");
     const ModelConfig& config = checkpoint.model;
@@ -44,3 +46,5 @@ Model load_model(const std::filesystem::path& dir, std::optional<DType> dtype) {
 
     return Model(config, std::move(embed), std::move(layers), std::move(norm), std::move(lm_head));
 }
+
+}  // namespace llm

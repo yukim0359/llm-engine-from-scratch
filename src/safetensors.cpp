@@ -17,6 +17,8 @@
 #include "json_utils.hpp"
 #include "types.hpp"
 
+namespace llm {
+
 static_assert(std::endian::native == std::endian::little,
               "Safetensors loader requires little-endian");
 
@@ -273,3 +275,5 @@ Tensor SafetensorsFile::load(const std::string& name) const {
     }
     return out;
 }
+
+}  // namespace llm

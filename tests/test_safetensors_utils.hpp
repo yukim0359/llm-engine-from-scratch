@@ -15,6 +15,8 @@
 
 #include "tensor.hpp"
 
+using namespace llm;
+
 namespace test_st {
 
 namespace fs = std::filesystem;

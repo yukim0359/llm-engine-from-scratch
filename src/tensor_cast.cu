@@ -9,6 +9,8 @@
 #include "dtype_dispatch.hpp"
 #include "tensor.hpp"
 
+namespace llm {
+
 namespace {
 
 template <typename Src, typename Dst>
@@ -62,3 +64,5 @@ Tensor Tensor::cast_to(DType dtype) const {
         });
     });
 }
+
+}  // namespace llm

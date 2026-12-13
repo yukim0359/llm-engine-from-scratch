@@ -7,6 +7,8 @@
 #include "dtype_dispatch.hpp"
 #include "tensor.hpp"
 
+namespace llm {
+
 namespace {
 
 constexpr int kMaxRank = 8;
@@ -95,3 +97,5 @@ Tensor Tensor::contiguous() const {
     dispatch_dtype(dtype_, [&]<typename T>() { copy_contiguous<T>(*this, result, layout); });
     return result;
 }
+
+}  // namespace llm

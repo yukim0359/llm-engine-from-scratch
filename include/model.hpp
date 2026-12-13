@@ -5,6 +5,8 @@
 
 #include "tensor.hpp"
 
+namespace llm {
+
 struct ModelConfig {
     int64_t vocab_size = 0;
     int64_t hidden_size = 0;
@@ -66,3 +68,5 @@ private:
     Tensor norm_;
     Tensor lm_head_;
 };
+
+}  // namespace llm

@@ -8,6 +8,8 @@
 
 #include "types.hpp"
 
+namespace llm {
+
 template <typename F>
 auto dispatch_float(DType dtype, F&& f) {
     switch (dtype) {
@@ -37,3 +39,5 @@ auto dispatch_dtype(DType dtype, F&& f) {
             throw std::invalid_argument("unsupported dtype");
     }
 }
+
+}  // namespace llm

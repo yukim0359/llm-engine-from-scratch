@@ -4,6 +4,8 @@
 #include "op_checks.hpp"
 #include "ops.hpp"
 
+namespace llm {
+
 Tensor attention(const Tensor& q, const Tensor& k, const Tensor& v, bool causal) {
     require_cuda_contiguous_floating(q, "q");
     require_cuda_contiguous_floating(k, "k");
@@ -75,3 +77,5 @@ Tensor attention(const Tensor& q, const Tensor& k, const Tensor& v, bool causal)
     auto out = matmul(probs, vh);
     return out.view({B, Hq, Sq, D}).transpose(1, 2).contiguous();
 }
+
+}  // namespace llm

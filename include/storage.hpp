@@ -4,6 +4,8 @@
 
 #include "types.hpp"
 
+namespace llm {
+
 class Storage {
 public:
     Storage(size_t nbytes, Device device);
@@ -22,3 +24,5 @@ private:
     size_t nbytes_ = 0;
     Device device_ = Device::Cpu;
 };
+
+}  // namespace llm

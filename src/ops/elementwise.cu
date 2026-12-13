@@ -7,6 +7,8 @@
 #include "op_checks.hpp"
 #include "ops.hpp"
 
+namespace llm {
+
 namespace {
 
 constexpr int kBlockSize = 256;
@@ -101,3 +103,5 @@ Tensor mul(const Tensor& x, const Tensor& y) {
 Tensor silu(const Tensor& x) {
     return unary_op(x, SiluOp{});
 }
+
+}  // namespace llm

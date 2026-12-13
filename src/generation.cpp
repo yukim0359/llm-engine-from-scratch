@@ -6,6 +6,8 @@
 #include <numeric>
 #include <stdexcept>
 
+namespace llm {
+
 int32_t greedy_next_token(const Tensor& logits) {
     if (logits.shape().size() != 3 || logits.size(0) != 1 || logits.size(1) <= 0 ||
         logits.size(2) <= 0) {
@@ -66,3 +68,5 @@ std::vector<int32_t> generate_greedy(const Model& model, std::vector<int32_t> to
 
     return tokens;
 }
+
+}  // namespace llm

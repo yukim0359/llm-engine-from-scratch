@@ -6,6 +6,8 @@
 #include "op_checks.hpp"
 #include "ops.hpp"
 
+namespace llm {
+
 Model::Model(ModelConfig config, Tensor embed_tokens, std::vector<TransformerBlockWeights> layers,
              Tensor norm, Tensor lm_head)
     : config_(std::move(config)),
@@ -53,3 +55,5 @@ Tensor Model::forward(const Tensor& input_ids, const Tensor& position_ids) const
     x = rmsnorm(x, norm_, config_.rms_norm_eps);
     return linear(x, lm_head_);
 }
+
+}  // namespace llm

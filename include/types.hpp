@@ -2,6 +2,8 @@
 
 #include <cstddef>
 
+namespace llm {
+
 enum class Device { Cpu, Cuda };
 
 enum class DType { FP32, FP16, BF16, INT32 };
@@ -11,3 +13,5 @@ inline bool is_float_dtype(DType dtype) noexcept {
 }
 
 size_t dtype_nbytes(DType dtype);
+
+}  // namespace llm

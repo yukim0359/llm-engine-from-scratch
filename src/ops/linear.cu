@@ -8,6 +8,8 @@
 #include "op_checks.hpp"
 #include "ops.hpp"
 
+namespace llm {
+
 namespace {
 
 int checked_int(int64_t value, const char* name) {
@@ -147,3 +149,5 @@ Tensor linear(const Tensor& x, const Tensor& weight, const Tensor* bias) {
     linear_gemm_lt(y, x, weight, bias, M, N, K, dtype, ctx.stream());
     return y;
 }
+
+}  // namespace llm

@@ -8,6 +8,8 @@
 #include "json_utils.hpp"
 #include "model_checks.hpp"
 
+namespace llm {
+
 CheckpointConfig load_config(const std::filesystem::path& path) {
     std::ifstream file(path);
     if (!file) {
@@ -65,3 +67,5 @@ CheckpointConfig load_config(const std::filesystem::path& path) {
 
     return CheckpointConfig{c, j.value("tie_word_embeddings", false)};
 }
+
+}  // namespace llm

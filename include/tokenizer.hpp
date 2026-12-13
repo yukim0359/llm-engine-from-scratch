@@ -7,6 +7,8 @@
 #include <string>
 #include <vector>
 
+namespace llm {
+
 class Tokenizer {
 public:
     explicit Tokenizer(const std::filesystem::path& path);
@@ -23,3 +25,5 @@ public:
 private:
     sentencepiece::SentencePieceProcessor processor_;
 };
+
+}  // namespace llm

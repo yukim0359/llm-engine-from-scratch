@@ -11,6 +11,8 @@
 #include "storage.hpp"
 #include "tensor.hpp"
 
+namespace llm {
+
 namespace {
 
 size_t compute_numel(const std::vector<int64_t>& shape) {
@@ -337,3 +339,5 @@ Tensor Tensor::to(Device dst_device, DType dst_dtype) const {
     }
     return cast_to(dst_dtype).copy_to(dst_device);
 }
+
+}  // namespace llm

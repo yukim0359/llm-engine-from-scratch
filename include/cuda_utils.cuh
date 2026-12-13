@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cstddef>
 
+namespace llm {
+
 inline int elementwise_grid_size(size_t n, int block_size = 256) {
     if (n == 0) {
         return 0;
@@ -84,3 +86,5 @@ __device__ float block_reduce_max(float value) {
     __syncthreads();
     return result;
 }
+
+}  // namespace llm

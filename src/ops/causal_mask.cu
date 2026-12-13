@@ -7,6 +7,8 @@
 #include "op_checks.hpp"
 #include "ops.hpp"
 
+namespace llm {
+
 namespace {
 
 constexpr int kBlockSize = 256;
@@ -55,3 +57,5 @@ void causal_mask_(Tensor& scores, int64_t query_start) {
         check_cuda(cudaGetLastError(), "causal_mask_kernel launch");
     });
 }
+
+}  // namespace llm
