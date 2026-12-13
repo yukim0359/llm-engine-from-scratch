@@ -5,6 +5,7 @@
 #include "llm/core/cuda_context.hpp"
 #include "llm/core/cuda_utils.cuh"
 #include "llm/core/dtype_dispatch.hpp"
+#include "llm/core/profiler.hpp"
 #include "llm/ops/op_checks.hpp"
 #include "llm/ops/ops.hpp"
 
@@ -47,6 +48,8 @@ __global__ void softmax_kernel(const T* __restrict__ x, T* __restrict__ y, size_
 }  // namespace
 
 Tensor softmax(const Tensor& x) {
+    LLM_PROFILE_FUNCTION();
+
     require_cuda_contiguous_floating(x, "x");
 
     if (x.shape().empty()) {

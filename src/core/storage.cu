@@ -2,11 +2,14 @@
 #include <new>
 
 #include "llm/core/cuda_check.hpp"
+#include "llm/core/profiler.hpp"
 #include "llm/core/storage.hpp"
 
 namespace llm {
 
 Storage::Storage(size_t nbytes, Device device) : nbytes_(nbytes), device_(device) {
+    LLM_PROFILE_SCOPE("Storage::ctor");
+
     if (nbytes_ == 0) {
         return;
     }
@@ -22,6 +25,8 @@ Storage::Storage(size_t nbytes, Device device) : nbytes_(nbytes), device_(device
 }
 
 Storage::~Storage() {
+    LLM_PROFILE_SCOPE("Storage::dtor");
+
     if (data_ == nullptr) {
         return;
     }

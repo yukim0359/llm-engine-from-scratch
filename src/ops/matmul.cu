@@ -7,6 +7,7 @@
 #include "llm/core/cuda_check.hpp"
 #include "llm/core/cuda_context.hpp"
 #include "llm/core/cuda_dtype.hpp"
+#include "llm/core/profiler.hpp"
 #include "llm/ops/op_checks.hpp"
 #include "llm/ops/ops.hpp"
 
@@ -24,6 +25,8 @@ int checked_int(int64_t value, const char* name) {
 }  // namespace
 
 Tensor matmul(const Tensor& a, const Tensor& b, bool transpose_a, bool transpose_b, float alpha) {
+    LLM_PROFILE_FUNCTION();
+
     require_cuda_contiguous_floating(a, "a");
     require_cuda_contiguous_floating(b, "b");
 

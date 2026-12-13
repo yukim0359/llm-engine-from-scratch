@@ -1,5 +1,6 @@
 #include <stdexcept>
 
+#include "llm/core/profiler.hpp"
 #include "llm/model/model.hpp"
 #include "llm/ops/op_checks.hpp"
 #include "llm/ops/ops.hpp"
@@ -10,6 +11,8 @@ namespace {
 
 Tensor self_attention(const Tensor& x, const Tensor& position_ids, const AttentionWeights& w,
                       const ModelConfig& config) {
+    LLM_PROFILE_FUNCTION();
+
     const int64_t B = x.size(0);
     const int64_t S = x.size(1);
     const int64_t C = x.size(2);
@@ -30,6 +33,8 @@ Tensor self_attention(const Tensor& x, const Tensor& position_ids, const Attenti
 }
 
 Tensor mlp(const Tensor& x, const MLPWeights& w) {
+    LLM_PROFILE_FUNCTION();
+
     auto gate = silu(linear(x, w.gate_proj));
     auto up = linear(x, w.up_proj);
     return linear(mul(gate, up), w.down_proj);
@@ -39,6 +44,8 @@ Tensor mlp(const Tensor& x, const MLPWeights& w) {
 
 Tensor transformer_block(const Tensor& x, const Tensor& position_ids,
                          const TransformerBlockWeights& w, const ModelConfig& config) {
+    LLM_PROFILE_FUNCTION();
+
     require_cuda_contiguous_floating(x, "x");
     require_cuda_contiguous(position_ids, "position_ids");
 

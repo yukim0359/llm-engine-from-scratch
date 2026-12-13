@@ -6,6 +6,7 @@
 #include "llm/core/cuda_context.hpp"
 #include "llm/core/cuda_utils.cuh"
 #include "llm/core/dtype_dispatch.hpp"
+#include "llm/core/profiler.hpp"
 #include "llm/ops/op_checks.hpp"
 #include "llm/ops/ops.hpp"
 
@@ -46,6 +47,8 @@ __global__ void rmsnorm_kernel(const T* __restrict__ x, const T* __restrict__ we
 }  // namespace
 
 Tensor rmsnorm(const Tensor& x, const Tensor& weight, float eps) {
+    LLM_PROFILE_FUNCTION();
+
     if (!std::isfinite(eps) || eps <= 0.f) {
         throw std::invalid_argument("eps must be finite and positive");
     }

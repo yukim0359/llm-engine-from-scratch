@@ -5,6 +5,7 @@
 #include "llm/core/cuda_check.hpp"
 #include "llm/core/cuda_context.hpp"
 #include "llm/core/cuda_dtype.hpp"
+#include "llm/core/profiler.hpp"
 #include "llm/ops/op_checks.hpp"
 #include "llm/ops/ops.hpp"
 
@@ -96,6 +97,8 @@ void linear_gemm_lt(Tensor& y, const Tensor& x, const Tensor& weight, const Tens
 }  // namespace
 
 Tensor linear(const Tensor& x, const Tensor& weight, const Tensor* bias) {
+    LLM_PROFILE_FUNCTION();
+
     require_cuda_contiguous_floating(x, "x");
     require_cuda_contiguous_floating(weight, "weight");
 

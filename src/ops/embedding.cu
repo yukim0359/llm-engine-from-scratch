@@ -7,6 +7,7 @@
 #include "llm/core/cuda_context.hpp"
 #include "llm/core/cuda_utils.cuh"
 #include "llm/core/dtype_dispatch.hpp"
+#include "llm/core/profiler.hpp"
 #include "llm/ops/op_checks.hpp"
 #include "llm/ops/ops.hpp"
 
@@ -38,6 +39,8 @@ __global__ void embedding_kernel(const int32_t* __restrict__ ids, const T* __res
 }  // namespace
 
 Tensor embedding(const Tensor& ids, const Tensor& weight) {
+    LLM_PROFILE_FUNCTION();
+
     require_cuda_contiguous(ids, "ids");
     require_cuda_contiguous_floating(weight, "weight");
 

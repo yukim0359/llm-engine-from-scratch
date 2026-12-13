@@ -1,6 +1,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "llm/core/profiler.hpp"
 #include "llm/model/model.hpp"
 #include "llm/model/model_checks.hpp"
 #include "llm/ops/op_checks.hpp"
@@ -35,6 +36,8 @@ Model::Model(ModelConfig config, Tensor embed_tokens, std::vector<TransformerBlo
 }
 
 Tensor Model::forward(const Tensor& input_ids, const Tensor& position_ids) const {
+    LLM_PROFILE_FUNCTION();
+
     require_cuda_contiguous(input_ids, "input_ids");
     require_cuda_contiguous(position_ids, "position_ids");
 
@@ -52,8 +55,14 @@ Tensor Model::forward(const Tensor& input_ids, const Tensor& position_ids) const
     for (const auto& layer : layers_) {
         x = transformer_block(x, position_ids, layer, config_);
     }
-    x = rmsnorm(x, norm_, config_.rms_norm_eps);
-    return linear(x, lm_head_);
+    {
+        LLM_PROFILE_SCOPE("final_rmsnorm");
+        x = rmsnorm(x, norm_, config_.rms_norm_eps);
+    }
+    {
+        LLM_PROFILE_SCOPE("lm_head");
+        return linear(x, lm_head_);
+    }
 }
 
 }  // namespace llm

@@ -1,12 +1,15 @@
 #include <cmath>
 #include <stdexcept>
 
+#include "llm/core/profiler.hpp"
 #include "llm/ops/op_checks.hpp"
 #include "llm/ops/ops.hpp"
 
 namespace llm {
 
 Tensor attention(const Tensor& q, const Tensor& k, const Tensor& v, bool causal) {
+    LLM_PROFILE_FUNCTION();
+
     require_cuda_contiguous_floating(q, "q");
     require_cuda_contiguous_floating(k, "k");
     require_cuda_contiguous_floating(v, "v");
@@ -52,16 +55,26 @@ Tensor attention(const Tensor& q, const Tensor& k, const Tensor& v, bool causal)
 
     const int64_t G = Hq / Hkv;
 
-    // [B, S, H, D] -> [B, H, S, D]
-    auto qh = q.transpose(1, 2).contiguous();
-    auto kh = k.transpose(1, 2).contiguous();
-    auto vh = v.transpose(1, 2).contiguous();
+    Tensor qh;
+    Tensor kh;
+    Tensor vh;
+    {
+        LLM_PROFILE_SCOPE("contiguous");
+        // [B, S, H, D] -> [B, H, S, D]
+        qh = q.transpose(1, 2).contiguous();
+        kh = k.transpose(1, 2).contiguous();
+        vh = v.transpose(1, 2).contiguous();
+    }
 
     // Pack G query heads that share a KV head into the GEMM M dimension.
     qh = qh.view({B, Hkv, G * Sq, D});
 
-    auto scores = matmul(qh, kh, /*transpose_a=*/false, /*transpose_b=*/true,
-                         /*alpha=*/1.f / std::sqrt(static_cast<float>(D)));
+    Tensor scores;
+    {
+        LLM_PROFILE_SCOPE("matmul");
+        scores = matmul(qh, kh, /*transpose_a=*/false, /*transpose_b=*/true,
+                        /*alpha=*/1.f / std::sqrt(static_cast<float>(D)));
+    }
 
     // [B, Hkv, G*Sq, Sk] -> [B, Hq, Sq, Sk]
     scores = scores.view({B, Hq, Sq, Sk});
@@ -74,7 +87,11 @@ Tensor attention(const Tensor& q, const Tensor& k, const Tensor& v, bool causal)
     auto probs = softmax(scores);
     probs = probs.view({B, Hkv, G * Sq, Sk});
 
-    auto out = matmul(probs, vh);
+    Tensor out;
+    {
+        LLM_PROFILE_SCOPE("matmul");
+        out = matmul(probs, vh);
+    }
     return out.view({B, Hq, Sq, D}).transpose(1, 2).contiguous();
 }
 

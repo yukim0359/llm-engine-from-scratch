@@ -16,6 +16,8 @@ set(CMAKE_CUDA_EXTENSIONS OFF)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+option(LLM_ENABLE_NVTX "Enable NVTX profiling" OFF)
+
 find_package(CUDAToolkit REQUIRED)
 
 include(FetchContent)
@@ -76,6 +78,12 @@ target_link_libraries(engine PUBLIC
   sentencepiece-static
 )
 
+if(LLM_ENABLE_NVTX)
+  target_compile_definitions(engine PRIVATE LLM_ENABLE_NVTX)
+  target_include_directories(engine PRIVATE ${CUDAToolkit_INCLUDE_DIRS})
+  target_link_libraries(engine PRIVATE ${CMAKE_DL_LIBS})
+endif()
+
 add_executable(forward examples/forward.cpp)
 target_link_libraries(forward PRIVATE engine)
 
@@ -84,6 +92,9 @@ target_link_libraries(generate PRIVATE engine)
 
 add_executable(benchmark_generation benchmarks/benchmark_generation.cpp)
 target_link_libraries(benchmark_generation PRIVATE engine)
+
+add_executable(profile_generation benchmarks/profile_generation.cpp)
+target_link_libraries(profile_generation PRIVATE engine)
 
 include(CTest)
 if(BUILD_TESTING)

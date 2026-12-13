@@ -4,6 +4,7 @@
 #include "llm/core/cuda_context.hpp"
 #include "llm/core/cuda_utils.cuh"
 #include "llm/core/dtype_dispatch.hpp"
+#include "llm/core/profiler.hpp"
 #include "llm/ops/op_checks.hpp"
 #include "llm/ops/ops.hpp"
 
@@ -92,15 +93,18 @@ Tensor unary_op(const Tensor& x, Op op) {
 }  // namespace
 
 Tensor add(const Tensor& x, const Tensor& y) {
+    LLM_PROFILE_FUNCTION();
     return binary_op(x, y, AddOp{});
 }
 
 Tensor mul(const Tensor& x, const Tensor& y) {
+    LLM_PROFILE_FUNCTION();
     return binary_op(x, y, MulOp{});
 }
 
 // TODO: fuse as swiglu(gate, up) = silu(gate) * up in one kernel
 Tensor silu(const Tensor& x) {
+    LLM_PROFILE_FUNCTION();
     return unary_op(x, SiluOp{});
 }
 

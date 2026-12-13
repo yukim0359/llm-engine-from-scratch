@@ -7,6 +7,7 @@
 #include "llm/core/cuda_context.hpp"
 #include "llm/core/cuda_utils.cuh"
 #include "llm/core/dtype_dispatch.hpp"
+#include "llm/core/profiler.hpp"
 #include "llm/ops/op_checks.hpp"
 #include "llm/ops/ops.hpp"
 
@@ -67,6 +68,8 @@ __global__ void rope_kernel(const T* __restrict__ x, const int32_t* __restrict__
 }  // namespace
 
 Tensor rope(const Tensor& x, const Tensor& position_ids, float theta) {
+    LLM_PROFILE_FUNCTION();
+
     if (!std::isfinite(theta) || theta <= 0.f) {
         throw std::invalid_argument("theta must be finite and positive");
     }

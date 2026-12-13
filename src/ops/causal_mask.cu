@@ -4,6 +4,7 @@
 #include "llm/core/cuda_context.hpp"
 #include "llm/core/cuda_utils.cuh"
 #include "llm/core/dtype_dispatch.hpp"
+#include "llm/core/profiler.hpp"
 #include "llm/ops/op_checks.hpp"
 #include "llm/ops/ops.hpp"
 
@@ -30,6 +31,8 @@ __global__ void causal_mask_kernel(T* scores, size_t numel, size_t Sq, size_t Sk
 }  // namespace
 
 void causal_mask_(Tensor& scores, int64_t query_start) {
+    LLM_PROFILE_FUNCTION();
+
     require_cuda_contiguous_floating(scores, "scores");
 
     if (scores.shape().size() != 4) {

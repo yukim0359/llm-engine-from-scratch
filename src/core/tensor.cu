@@ -8,6 +8,7 @@
 
 #include "llm/core/cuda_check.hpp"
 #include "llm/core/cuda_context.hpp"
+#include "llm/core/profiler.hpp"
 #include "llm/core/storage.hpp"
 #include "llm/core/tensor.hpp"
 
@@ -324,6 +325,8 @@ Tensor Tensor::to(DType dtype) const {
 }
 
 Tensor Tensor::to(Device dst_device, DType dst_dtype) const {
+    LLM_PROFILE_FUNCTION();
+
     if (!storage_) {
         throw std::invalid_argument("undefined tensor");
     }

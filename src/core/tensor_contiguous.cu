@@ -5,6 +5,7 @@
 #include "llm/core/cuda_context.hpp"
 #include "llm/core/cuda_utils.cuh"
 #include "llm/core/dtype_dispatch.hpp"
+#include "llm/core/profiler.hpp"
 #include "llm/core/tensor.hpp"
 
 namespace llm {
@@ -84,6 +85,8 @@ void copy_contiguous(const Tensor& src, Tensor& dst, const TensorLayout& layout)
 }  // namespace
 
 Tensor Tensor::contiguous() const {
+    LLM_PROFILE_FUNCTION();
+
     if (!storage_) {
         throw std::invalid_argument("undefined tensor");
     }
