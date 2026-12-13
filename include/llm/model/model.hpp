@@ -64,8 +64,9 @@ public:
     KVCache make_kv_cache() const;
 
     // input_ids[B,S] INT32, position_ids[B,S] INT32 -> logits[B,S,vocab]
-    Tensor forward(const Tensor& input_ids, const Tensor& position_ids,
-                   KVCache* cache = nullptr) const;
+    // last_token_only: final RMSNorm/LM Head on the last position only -> [B,1,vocab]
+    Tensor forward(const Tensor& input_ids, const Tensor& position_ids, KVCache* cache = nullptr,
+                   bool last_token_only = false) const;
 
 private:
     void validate_kv_cache(const KVCache& cache) const;

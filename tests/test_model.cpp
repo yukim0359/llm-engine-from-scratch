@@ -66,6 +66,32 @@ TYPED_TEST(ModelTest, ForwardLogitsShape) {
     }
 }
 
+TYPED_TEST(ModelTest, LastTokenOnly) {
+    const auto cfg = tiny_config(/*layers=*/2);
+    Model model = make_model<TypeParam>(cfg, 5);
+
+    constexpr int64_t S = 4;
+    auto ids = Tensor::from_host({1, S}, std::vector<int32_t>{1, 2, 3, 4}, Device::Cuda);
+    auto pos = Tensor::from_host({1, S}, std::vector<int32_t>{0, 1, 2, 3}, Device::Cuda);
+
+    auto full = model.forward(ids, pos);
+    auto last = model.forward(ids, pos, /*cache=*/nullptr, /*last_token_only=*/true);
+
+    EXPECT_EQ(last.shape(), (std::vector<int64_t>{1, 1, cfg.vocab_size}));
+
+    const auto full_host = full.template to_host<TypeParam>();
+    const auto last_host = last.template to_host<TypeParam>();
+    const auto [atol, rtol] = tolerances(DTypeTraits<TypeParam>::value);
+    const size_t V = static_cast<size_t>(cfg.vocab_size);
+    ASSERT_EQ(last_host.size(), V);
+
+    for (size_t i = 0; i < V; ++i) {
+        const float expected = to_f32(full_host[static_cast<size_t>(S - 1) * V + i]);
+        EXPECT_NEAR(to_f32(last_host[i]), expected, atol + rtol * std::abs(expected))
+            << "vocab index = " << i;
+    }
+}
+
 TYPED_TEST(ModelTest, ForwardDecodeStep) {
     // KV-cache-free decode: full prefix each step (Sq grows).
     const auto cfg = tiny_config(/*layers=*/1);

@@ -69,7 +69,8 @@ void Model::validate_kv_cache(const KVCache& cache) const {
     }
 }
 
-Tensor Model::forward(const Tensor& input_ids, const Tensor& position_ids, KVCache* cache) const {
+Tensor Model::forward(const Tensor& input_ids, const Tensor& position_ids, KVCache* cache,
+                      bool last_token_only) const {
     LLM_PROFILE_FUNCTION();
 
     require_cuda_contiguous(input_ids, "input_ids");
@@ -88,6 +89,10 @@ Tensor Model::forward(const Tensor& input_ids, const Tensor& position_ids, KVCac
     const int64_t S = input_ids.size(1);
     const int64_t past_len = cache ? cache->length_ : 0;
 
+    if (last_token_only && S == 0) {
+        throw std::invalid_argument("empty sequence");
+    }
+
     if (cache) {
         if (input_ids.size(0) != 1 || S <= 0) {
             throw std::invalid_argument("KV cache requires B=1 and S>0");
@@ -103,6 +108,11 @@ Tensor Model::forward(const Tensor& input_ids, const Tensor& position_ids, KVCac
         auto* layer_cache = cache ? &cache->layers_[i] : nullptr;
         x = transformer_block(x, position_ids, layers_[i], config_, layer_cache, past_len);
     }
+
+    if (last_token_only) {
+        x = x.narrow(1, x.size(1) - 1, 1).contiguous();
+    }
+
     {
         LLM_PROFILE_SCOPE("final_rmsnorm");
         x = rmsnorm(x, norm_, config_.rms_norm_eps);

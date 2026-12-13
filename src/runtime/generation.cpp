@@ -90,7 +90,7 @@ std::vector<int32_t> generate_greedy(const Model& model, std::vector<int32_t> to
             }
         }
 
-        auto logits = model.forward(ids, pos, cache ? &*cache : nullptr);
+        auto logits = model.forward(ids, pos, cache ? &*cache : nullptr, /*last_token_only=*/true);
 
         const int32_t next = greedy_next_token(logits);
 
