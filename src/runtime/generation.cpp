@@ -4,9 +4,12 @@
 #include <cmath>
 #include <limits>
 #include <numeric>
+#include <optional>
 #include <stdexcept>
+#include <vector>
 
 #include "llm/core/profiler.hpp"
+#include "llm/model/kv_cache.hpp"
 
 namespace llm {
 
@@ -53,23 +56,41 @@ std::vector<int32_t> generate_greedy(const Model& model, std::vector<int32_t> to
 
     const int32_t eos_id = config.eos_token_id.value_or(model.config().eos_token_id);
 
+    std::optional<KVCache> cache;
+    if (config.use_kv_cache) {
+        cache = model.make_kv_cache();
+    }
+
     for (size_t step = 0; step < config.max_new_tokens && tokens.size() < max_seq_len; ++step) {
         LLM_PROFILE_SCOPE(step == 0 ? "prefill" : "decode_step");
-
-        const int64_t S = static_cast<int64_t>(tokens.size());
-
-        std::vector<int32_t> positions(tokens.size());
-        std::iota(positions.begin(), positions.end(), int32_t{0});
 
         Tensor ids;
         Tensor pos;
         {
             LLM_PROFILE_SCOPE("input_transfer");
-            ids = Tensor::from_host({1, S}, tokens, Device::Cuda);
-            pos = Tensor::from_host({1, S}, positions, Device::Cuda);
+
+            if (cache) {
+                const int64_t past_len = cache->length();
+                std::vector<int32_t> input(tokens.begin() + static_cast<std::ptrdiff_t>(past_len),
+                                           tokens.end());
+                const int64_t S = static_cast<int64_t>(input.size());
+
+                std::vector<int32_t> positions(input.size());
+                std::iota(positions.begin(), positions.end(), static_cast<int32_t>(past_len));
+
+                ids = Tensor::from_host({1, S}, input, Device::Cuda);
+                pos = Tensor::from_host({1, S}, positions, Device::Cuda);
+            } else {
+                const int64_t S = static_cast<int64_t>(tokens.size());
+                std::vector<int32_t> positions(tokens.size());
+                std::iota(positions.begin(), positions.end(), int32_t{0});
+
+                ids = Tensor::from_host({1, S}, tokens, Device::Cuda);
+                pos = Tensor::from_host({1, S}, positions, Device::Cuda);
+            }
         }
 
-        auto logits = model.forward(ids, pos);
+        auto logits = model.forward(ids, pos, cache ? &*cache : nullptr);
 
         const int32_t next = greedy_next_token(logits);
 

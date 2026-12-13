@@ -1,5 +1,6 @@
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 #include "llm/core/profiler.hpp"
 #include "llm/model/model.hpp"
@@ -35,7 +36,40 @@ Model::Model(ModelConfig config, Tensor embed_tokens, std::vector<TransformerBlo
     }
 }
 
-Tensor Model::forward(const Tensor& input_ids, const Tensor& position_ids) const {
+KVCache Model::make_kv_cache() const {
+    return KVCache(config_, embed_tokens_.dtype());
+}
+
+void Model::validate_kv_cache(const KVCache& cache) const {
+    if (static_cast<int64_t>(cache.layers_.size()) != config_.num_hidden_layers) {
+        throw std::invalid_argument("KV cache layer count mismatch");
+    }
+    if (cache.capacity_ != config_.max_position_embeddings) {
+        throw std::invalid_argument("KV cache capacity mismatch");
+    }
+
+    const DType dtype = embed_tokens_.dtype();
+    const std::vector<int64_t> shape = {
+        1,
+        cache.capacity_,
+        config_.num_key_value_heads,
+        config_.head_dim,
+    };
+
+    for (const auto& layer : cache.layers_) {
+        if (layer.key.dtype() != dtype || layer.value.dtype() != dtype) {
+            throw std::invalid_argument("KV cache dtype mismatch");
+        }
+        if (layer.key.shape() != shape || layer.value.shape() != shape) {
+            throw std::invalid_argument("KV cache shape mismatch");
+        }
+        if (layer.key.device() != Device::Cuda || layer.value.device() != Device::Cuda) {
+            throw std::invalid_argument("KV cache must be on CUDA");
+        }
+    }
+}
+
+Tensor Model::forward(const Tensor& input_ids, const Tensor& position_ids, KVCache* cache) const {
     LLM_PROFILE_FUNCTION();
 
     require_cuda_contiguous(input_ids, "input_ids");
@@ -51,18 +85,40 @@ Tensor Model::forward(const Tensor& input_ids, const Tensor& position_ids) const
         throw std::invalid_argument("input_ids and position_ids shapes must match");
     }
 
+    const int64_t S = input_ids.size(1);
+    const int64_t past_len = cache ? cache->length_ : 0;
+
+    if (cache) {
+        if (input_ids.size(0) != 1 || S <= 0) {
+            throw std::invalid_argument("KV cache requires B=1 and S>0");
+        }
+        if (S > cache->capacity_ - past_len) {
+            throw std::invalid_argument("KV cache overflow");
+        }
+        validate_kv_cache(*cache);
+    }
+
     auto x = embedding(input_ids, embed_tokens_);
-    for (const auto& layer : layers_) {
-        x = transformer_block(x, position_ids, layer, config_);
+    for (size_t i = 0; i < layers_.size(); ++i) {
+        auto* layer_cache = cache ? &cache->layers_[i] : nullptr;
+        x = transformer_block(x, position_ids, layers_[i], config_, layer_cache, past_len);
     }
     {
         LLM_PROFILE_SCOPE("final_rmsnorm");
         x = rmsnorm(x, norm_, config_.rms_norm_eps);
     }
+
+    Tensor logits;
     {
         LLM_PROFILE_SCOPE("lm_head");
-        return linear(x, lm_head_);
+        logits = linear(x, lm_head_);
     }
+
+    if (cache) {
+        cache->length_ += S;
+    }
+
+    return logits;
 }
 
 }  // namespace llm

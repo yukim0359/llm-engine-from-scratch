@@ -12,6 +12,7 @@ namespace llm {
 struct GenerationConfig {
     size_t max_new_tokens = 64;
     std::optional<int32_t> eos_token_id;
+    bool use_kv_cache = true;
 };
 
 using TokenCallback = std::function<void(int32_t)>;

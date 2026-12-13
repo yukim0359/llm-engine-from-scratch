@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "llm/core/tensor.hpp"
+#include "llm/model/kv_cache.hpp"
 
 namespace llm {
 
@@ -46,10 +47,12 @@ struct TransformerBlockWeights {
 };
 
 // Pre-Norm Llama-style block: Attention + residual, then SwiGLU MLP + residual.
-// x[B,S,C], position_ids[B,S] -> [B,S,C]. No KV cache (full sequence each call).
+// x[B,S,C], position_ids[B,S] -> [B,S,C].
+// Optional LayerKVCache writes RoPE'd K/V at past_len and reads [0, past_len+S).
 // Requires pre-validated model config and block weights.
 Tensor transformer_block(const Tensor& x, const Tensor& position_ids,
-                         const TransformerBlockWeights& w, const ModelConfig& config);
+                         const TransformerBlockWeights& w, const ModelConfig& config,
+                         LayerKVCache* cache = nullptr, int64_t past_len = 0);
 
 class Model {
 public:
@@ -58,10 +61,15 @@ public:
 
     const ModelConfig& config() const noexcept { return config_; }
 
+    KVCache make_kv_cache() const;
+
     // input_ids[B,S] INT32, position_ids[B,S] INT32 -> logits[B,S,vocab]
-    Tensor forward(const Tensor& input_ids, const Tensor& position_ids) const;
+    Tensor forward(const Tensor& input_ids, const Tensor& position_ids,
+                   KVCache* cache = nullptr) const;
 
 private:
+    void validate_kv_cache(const KVCache& cache) const;
+
     ModelConfig config_;
     Tensor embed_tokens_;
     std::vector<TransformerBlockWeights> layers_;

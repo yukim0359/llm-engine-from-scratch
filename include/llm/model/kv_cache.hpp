@@ -1,0 +1,40 @@
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+#include "llm/core/tensor.hpp"
+
+namespace llm {
+
+struct ModelConfig;
+class Model;
+
+struct LayerKVCache {
+    Tensor key;
+    Tensor value;
+};
+
+class KVCache {
+public:
+    KVCache(const ModelConfig& config, DType dtype);
+
+    KVCache(const KVCache&) = delete;
+    KVCache& operator=(const KVCache&) = delete;
+    KVCache(KVCache&&) noexcept = default;
+    KVCache& operator=(KVCache&&) noexcept = default;
+
+    int64_t length() const noexcept { return length_; }
+    int64_t capacity() const noexcept { return capacity_; }
+
+    void reset() noexcept { length_ = 0; }
+
+private:
+    friend class Model;
+
+    std::vector<LayerKVCache> layers_;
+    int64_t length_ = 0;
+    int64_t capacity_ = 0;
+};
+
+}  // namespace llm

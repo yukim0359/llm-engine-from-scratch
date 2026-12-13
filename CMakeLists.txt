@@ -59,6 +59,7 @@ add_library(engine
   src/ops/attention.cu
   src/model/transformer_block.cu
   src/model/model.cu
+  src/model/kv_cache.cpp
   src/model/config_loader.cpp
   src/model/safetensors.cpp
   src/model/model_loader.cpp

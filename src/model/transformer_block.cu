@@ -10,7 +10,7 @@ namespace llm {
 namespace {
 
 Tensor self_attention(const Tensor& x, const Tensor& position_ids, const AttentionWeights& w,
-                      const ModelConfig& config) {
+                      const ModelConfig& config, LayerKVCache* cache, int64_t past_len) {
     LLM_PROFILE_FUNCTION();
 
     const int64_t B = x.size(0);
@@ -26,6 +26,14 @@ Tensor self_attention(const Tensor& x, const Tensor& position_ids, const Attenti
 
     q = rope(q, position_ids, config.rope_theta);
     k = rope(k, position_ids, config.rope_theta);
+
+    if (cache != nullptr) {
+        cache->key.narrow(1, past_len, S).copy_(k);
+        cache->value.narrow(1, past_len, S).copy_(v);
+
+        k = cache->key.narrow(1, 0, past_len + S);
+        v = cache->value.narrow(1, 0, past_len + S);
+    }
 
     auto a = attention(q, k, v, /*causal=*/true);
     a = a.view({B, S, C});
@@ -43,7 +51,8 @@ Tensor mlp(const Tensor& x, const MLPWeights& w) {
 }  // namespace
 
 Tensor transformer_block(const Tensor& x, const Tensor& position_ids,
-                         const TransformerBlockWeights& w, const ModelConfig& config) {
+                         const TransformerBlockWeights& w, const ModelConfig& config,
+                         LayerKVCache* cache, int64_t past_len) {
     LLM_PROFILE_FUNCTION();
 
     require_cuda_contiguous_floating(x, "x");
@@ -78,7 +87,7 @@ Tensor transformer_block(const Tensor& x, const Tensor& position_ids,
     }
 
     auto h = rmsnorm(x, w.input_layernorm, config.rms_norm_eps);
-    auto r = add(x, self_attention(h, position_ids, w.attention, config));
+    auto r = add(x, self_attention(h, position_ids, w.attention, config, cache, past_len));
 
     h = rmsnorm(r, w.post_attention_layernorm, config.rms_norm_eps);
     return add(r, mlp(h, w.mlp));
