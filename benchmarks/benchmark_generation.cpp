@@ -41,7 +41,7 @@ std::vector<int32_t> make_prompt(size_t prompt_len, int32_t vocab_size, uint32_t
 }
 
 BenchmarkResult benchmark_generation(const Model& model, const std::vector<int32_t>& prompt,
-                                     size_t max_new_tokens, bool use_kv_cache) {
+                                     size_t max_new_tokens) {
     std::vector<Clock::time_point> timestamps;
     timestamps.reserve(max_new_tokens);
 
@@ -53,7 +53,7 @@ BenchmarkResult benchmark_generation(const Model& model, const std::vector<int32
                                   {
                                       .max_new_tokens = max_new_tokens,
                                       .eos_token_id = -1,
-                                      .use_kv_cache = use_kv_cache,
+                                      .use_kv_cache = true,
                                   },
                                   [&](int32_t) { timestamps.push_back(Clock::now()); });
 
@@ -95,7 +95,6 @@ int main(int argc, char** argv) {
     constexpr int kTrials = 5;
     constexpr uint32_t kSeed = 42;
     const std::vector<size_t> prompt_lens = {32, 128, 256, 512, 1024};
-    const std::vector<bool> kv_cache_modes = {false, true};
 
     auto model = load_model(model_dir, DType::BF16);
     const int32_t vocab_size = static_cast<int32_t>(model.config().vocab_size);
@@ -106,42 +105,37 @@ int main(int argc, char** argv) {
         if (!csv) {
             throw std::runtime_error("failed to open csv: " + csv_path);
         }
-        csv << "use_kv_cache,prompt_len,output_len,trial,ttft_ms,tpot_ms,decode_tok_s,e2e_tok_s\n";
+        csv << "prompt_len,output_len,trial,ttft_ms,tpot_ms,decode_tok_s,e2e_tok_s\n";
     }
 
     std::cout << "model=" << model_dir << " output_len=" << kOutputLen << " warmup=" << kWarmup
               << " trials=" << kTrials << '\n';
 
-    for (bool use_kv_cache : kv_cache_modes) {
-        std::cout << "\n=== use_kv_cache=" << (use_kv_cache ? "true" : "false") << " ===\n";
+    for (size_t prompt_len : prompt_lens) {
+        if (prompt_len + kOutputLen > static_cast<size_t>(model.config().max_position_embeddings)) {
+            throw std::runtime_error("prompt+output exceeds max_position_embeddings");
+        }
 
-        for (size_t prompt_len : prompt_lens) {
-            if (prompt_len + kOutputLen >
-                static_cast<size_t>(model.config().max_position_embeddings)) {
-                throw std::runtime_error("prompt+output exceeds max_position_embeddings");
-            }
+        const auto prompt =
+            make_prompt(prompt_len, vocab_size, kSeed + static_cast<uint32_t>(prompt_len));
 
-            const auto prompt =
-                make_prompt(prompt_len, vocab_size, kSeed + static_cast<uint32_t>(prompt_len));
+        for (int w = 0; w < kWarmup; ++w) {
+            (void)benchmark_generation(model, prompt, kOutputLen);
+        }
 
-            for (int w = 0; w < kWarmup; ++w) {
-                (void)benchmark_generation(model, prompt, kOutputLen, use_kv_cache);
-            }
+        std::cout << "\nprompt_len=" << prompt_len << '\n';
+        for (int trial = 0; trial < kTrials; ++trial) {
+            const auto r = benchmark_generation(model, prompt, kOutputLen);
 
-            std::cout << "\nprompt_len=" << prompt_len << '\n';
-            for (int trial = 0; trial < kTrials; ++trial) {
-                const auto r = benchmark_generation(model, prompt, kOutputLen, use_kv_cache);
+            std::cout << "  trial=" << trial << " ttft_ms=" << r.ttft_ms << " tpot_ms=" << r.tpot_ms
+                      << " decode_tok_s=" << r.decode_tokens_per_sec
+                      << " e2e_tok_s=" << r.e2e_tokens_per_sec << '\n';
 
-                std::cout << "  trial=" << trial << " ttft_ms=" << r.ttft_ms
-                          << " tpot_ms=" << r.tpot_ms << " decode_tok_s=" << r.decode_tokens_per_sec
-                          << " e2e_tok_s=" << r.e2e_tokens_per_sec << '\n';
-
-                if (csv.is_open()) {
-                    csv << (use_kv_cache ? 1 : 0) << ',' << prompt_len << ',' << kOutputLen << ','
-                        << trial << ',' << r.ttft_ms << ',' << r.tpot_ms << ','
-                        << r.decode_tokens_per_sec << ',' << r.e2e_tokens_per_sec << '\n';
-                    csv.flush();
-                }
+            if (csv.is_open()) {
+                csv << prompt_len << ',' << kOutputLen << ',' << trial << ',' << r.ttft_ms << ','
+                    << r.tpot_ms << ',' << r.decode_tokens_per_sec << ',' << r.e2e_tokens_per_sec
+                    << '\n';
+                csv.flush();
             }
         }
     }
