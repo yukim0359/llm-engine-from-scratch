@@ -1,11 +1,11 @@
-#include "model_loader.hpp"
+#include "llm/model/model_loader.hpp"
 
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "config_loader.hpp"
-#include "safetensors.hpp"
+#include "llm/model/config_loader.hpp"
+#include "llm/model/safetensors.hpp"
 
 namespace llm {
 

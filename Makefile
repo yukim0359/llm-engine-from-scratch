@@ -9,4 +9,6 @@ test: build
 	./build/tests/engine_tests $(if $(FILTER),--gtest_filter='$(FILTER)')
 
 format:
-	clang-format -i include/*.{hpp,cuh} src/*.{cu,cpp} src/ops/*.cu examples/*.cpp tests/*.{cpp,hpp}
+	find include src examples tests -type f \
+	  \( -name '*.hpp' -o -name '*.cuh' -o -name '*.cpp' -o -name '*.cu' \) \
+	  -print0 | xargs -0 clang-format -i

@@ -7,7 +7,7 @@
 #include <cstddef>
 #include <unordered_map>
 
-#include "types.hpp"
+#include "llm/core/types.hpp"
 
 namespace llm {
 

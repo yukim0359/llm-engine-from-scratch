@@ -1,8 +1,8 @@
 #include <stdexcept>
 
-#include "model.hpp"
-#include "op_checks.hpp"
-#include "ops.hpp"
+#include "llm/model/model.hpp"
+#include "llm/ops/op_checks.hpp"
+#include "llm/ops/ops.hpp"
 
 namespace llm {
 

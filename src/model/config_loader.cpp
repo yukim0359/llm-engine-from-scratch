@@ -1,12 +1,12 @@
-#include "config_loader.hpp"
+#include "llm/model/config_loader.hpp"
 
 #include <fstream>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
 
-#include "json_utils.hpp"
-#include "model_checks.hpp"
+#include "llm/model/json_utils.hpp"
+#include "llm/model/model_checks.hpp"
 
 namespace llm {
 

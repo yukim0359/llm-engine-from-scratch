@@ -7,8 +7,8 @@
 #include <string>
 #include <vector>
 
-#include "model.hpp"
-#include "op_checks.hpp"
+#include "llm/model/model.hpp"
+#include "llm/ops/op_checks.hpp"
 
 namespace llm {
 

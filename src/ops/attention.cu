@@ -1,8 +1,8 @@
 #include <cmath>
 #include <stdexcept>
 
-#include "op_checks.hpp"
-#include "ops.hpp"
+#include "llm/ops/op_checks.hpp"
+#include "llm/ops/ops.hpp"
 
 namespace llm {
 

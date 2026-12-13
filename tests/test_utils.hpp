@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <vector>
 
-#include "tensor.hpp"
+#include "llm/core/tensor.hpp"
 
 using namespace llm;
 

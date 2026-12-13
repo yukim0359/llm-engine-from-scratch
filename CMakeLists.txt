@@ -40,12 +40,12 @@ set(SPM_ENABLE_TCMALLOC OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(sentencepiece)
 
 add_library(engine
-  src/types.cu
-  src/cuda_context.cu
-  src/storage.cu
-  src/tensor.cu
-  src/tensor_cast.cu
-  src/tensor_contiguous.cu
+  src/core/types.cu
+  src/core/cuda_context.cu
+  src/core/storage.cu
+  src/core/tensor.cu
+  src/core/tensor_cast.cu
+  src/core/tensor_contiguous.cu
   src/ops/linear.cu
   src/ops/rmsnorm.cu
   src/ops/elementwise.cu
@@ -55,13 +55,13 @@ add_library(engine
   src/ops/matmul.cu
   src/ops/causal_mask.cu
   src/ops/attention.cu
-  src/transformer_block.cu
-  src/model.cu
-  src/config_loader.cpp
-  src/safetensors.cpp
-  src/model_loader.cpp
-  src/tokenizer.cpp
-  src/generation.cpp
+  src/model/transformer_block.cu
+  src/model/model.cu
+  src/model/config_loader.cpp
+  src/model/safetensors.cpp
+  src/model/model_loader.cpp
+  src/runtime/tokenizer.cpp
+  src/runtime/generation.cpp
 )
 
 target_include_directories(engine PUBLIC

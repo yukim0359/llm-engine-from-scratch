@@ -1,6 +1,6 @@
 #pragma once
 
-#include "tensor.hpp"
+#include "llm/core/tensor.hpp"
 
 namespace llm {
 

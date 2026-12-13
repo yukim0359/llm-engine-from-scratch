@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <vector>
 
-#include "model.hpp"
+#include "llm/model/model.hpp"
 #include "test_model_utils.hpp"
 #include "test_utils.hpp"
 

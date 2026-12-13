@@ -3,8 +3,8 @@
 #include <filesystem>
 #include <optional>
 
-#include "model.hpp"
-#include "types.hpp"
+#include "llm/core/types.hpp"
+#include "llm/model/model.hpp"
 
 namespace llm {
 

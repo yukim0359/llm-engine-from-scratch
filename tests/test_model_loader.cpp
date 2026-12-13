@@ -9,8 +9,8 @@
 #include <string>
 #include <vector>
 
-#include "model.hpp"
-#include "model_loader.hpp"
+#include "llm/model/model.hpp"
+#include "llm/model/model_loader.hpp"
 #include "test_model_utils.hpp"
 #include "test_safetensors_utils.hpp"
 #include "test_utils.hpp"

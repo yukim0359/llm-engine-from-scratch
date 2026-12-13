@@ -1,4 +1,4 @@
-#include "generation.hpp"
+#include "llm/runtime/generation.hpp"
 
 #include <algorithm>
 #include <cmath>

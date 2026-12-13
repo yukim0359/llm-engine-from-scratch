@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <vector>
 
-#include "model_loader.hpp"
+#include "llm/model/model_loader.hpp"
 
 using namespace llm;
 

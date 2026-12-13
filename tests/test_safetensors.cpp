@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-#include "safetensors.hpp"
+#include "llm/model/safetensors.hpp"
 #include "test_safetensors_utils.hpp"
 #include "test_utils.hpp"
 

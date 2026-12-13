@@ -1,4 +1,4 @@
-#include "safetensors.hpp"
+#include "llm/model/safetensors.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -12,10 +12,10 @@
 #include <utility>
 #include <vector>
 
-#include "cuda_check.hpp"
-#include "cuda_context.hpp"
-#include "json_utils.hpp"
-#include "types.hpp"
+#include "llm/core/cuda_check.hpp"
+#include "llm/core/cuda_context.hpp"
+#include "llm/core/types.hpp"
+#include "llm/model/json_utils.hpp"
 
 namespace llm {
 

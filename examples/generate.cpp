@@ -1,9 +1,9 @@
 #include <filesystem>
 #include <iostream>
 
-#include "generation.hpp"
-#include "model_loader.hpp"
-#include "tokenizer.hpp"
+#include "llm/model/model_loader.hpp"
+#include "llm/runtime/generation.hpp"
+#include "llm/runtime/tokenizer.hpp"
 
 using namespace llm;
 

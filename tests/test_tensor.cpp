@@ -5,7 +5,9 @@
 #include <utility>
 #include <vector>
 
-#include "tensor.hpp"
+#include "llm/core/tensor.hpp"
+
+using namespace llm;
 
 TEST(TensorTest, Construction) {
     Tensor t({3, 4}, DType::FP32, Device::Cpu);

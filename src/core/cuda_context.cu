@@ -1,8 +1,8 @@
 #include <functional>
 #include <stdexcept>
 
-#include "cuda_check.hpp"
-#include "cuda_context.hpp"
+#include "llm/core/cuda_check.hpp"
+#include "llm/core/cuda_context.hpp"
 
 namespace llm {
 

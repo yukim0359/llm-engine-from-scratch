@@ -1,6 +1,6 @@
 #include <stdexcept>
 
-#include "types.hpp"
+#include "llm/core/types.hpp"
 
 namespace llm {
 

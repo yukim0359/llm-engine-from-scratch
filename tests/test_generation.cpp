@@ -4,7 +4,7 @@
 #include <stdexcept>
 #include <vector>
 
-#include "generation.hpp"
+#include "llm/runtime/generation.hpp"
 #include "test_model_utils.hpp"
 
 namespace {

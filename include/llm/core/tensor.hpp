@@ -11,8 +11,8 @@
 #include <utility>
 #include <vector>
 
-#include "storage.hpp"
-#include "types.hpp"
+#include "llm/core/storage.hpp"
+#include "llm/core/types.hpp"
 
 namespace llm {
 

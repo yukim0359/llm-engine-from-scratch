@@ -2,7 +2,7 @@
 
 #include <cstddef>
 
-#include "types.hpp"
+#include "llm/core/types.hpp"
 
 namespace llm {
 

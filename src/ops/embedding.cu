@@ -3,12 +3,12 @@
 #include <stdexcept>
 #include <utility>
 
-#include "cuda_check.hpp"
-#include "cuda_context.hpp"
-#include "cuda_utils.cuh"
-#include "dtype_dispatch.hpp"
-#include "op_checks.hpp"
-#include "ops.hpp"
+#include "llm/core/cuda_check.hpp"
+#include "llm/core/cuda_context.hpp"
+#include "llm/core/cuda_utils.cuh"
+#include "llm/core/dtype_dispatch.hpp"
+#include "llm/ops/op_checks.hpp"
+#include "llm/ops/ops.hpp"
 
 namespace llm {
 

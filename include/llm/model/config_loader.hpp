@@ -2,7 +2,7 @@
 
 #include <filesystem>
 
-#include "model.hpp"
+#include "llm/model/model.hpp"
 
 namespace llm {
 

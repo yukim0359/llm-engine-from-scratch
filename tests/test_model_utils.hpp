@@ -4,7 +4,7 @@
 #include <utility>
 #include <vector>
 
-#include "model.hpp"
+#include "llm/model/model.hpp"
 #include "test_utils.hpp"
 
 inline ModelConfig tiny_config(int64_t layers = 1) {

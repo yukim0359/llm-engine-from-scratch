@@ -1,10 +1,10 @@
 #include <stdexcept>
 #include <utility>
 
-#include "model.hpp"
-#include "model_checks.hpp"
-#include "op_checks.hpp"
-#include "ops.hpp"
+#include "llm/model/model.hpp"
+#include "llm/model/model_checks.hpp"
+#include "llm/ops/op_checks.hpp"
+#include "llm/ops/ops.hpp"
 
 namespace llm {
 

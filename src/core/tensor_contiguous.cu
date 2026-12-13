@@ -1,11 +1,11 @@
 #include <cstddef>
 #include <stdexcept>
 
-#include "cuda_check.hpp"
-#include "cuda_context.hpp"
-#include "cuda_utils.cuh"
-#include "dtype_dispatch.hpp"
-#include "tensor.hpp"
+#include "llm/core/cuda_check.hpp"
+#include "llm/core/cuda_context.hpp"
+#include "llm/core/cuda_utils.cuh"
+#include "llm/core/dtype_dispatch.hpp"
+#include "llm/core/tensor.hpp"
 
 namespace llm {
 

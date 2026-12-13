@@ -6,10 +6,10 @@
 #include <utility>
 #include <vector>
 
-#include "cuda_check.hpp"
-#include "cuda_context.hpp"
-#include "storage.hpp"
-#include "tensor.hpp"
+#include "llm/core/cuda_check.hpp"
+#include "llm/core/cuda_context.hpp"
+#include "llm/core/storage.hpp"
+#include "llm/core/tensor.hpp"
 
 namespace llm {
 

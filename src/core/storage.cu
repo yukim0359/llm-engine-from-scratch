@@ -1,8 +1,8 @@
 #include <cstdlib>
 #include <new>
 
-#include "cuda_check.hpp"
-#include "storage.hpp"
+#include "llm/core/cuda_check.hpp"
+#include "llm/core/storage.hpp"
 
 namespace llm {
 

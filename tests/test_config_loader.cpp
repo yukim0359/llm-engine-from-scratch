@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <string>
 
-#include "config_loader.hpp"
+#include "llm/model/config_loader.hpp"
 
 using namespace llm;
 

@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-#include "ops.hpp"
+#include "llm/ops/ops.hpp"
 #include "test_utils.hpp"
 
 namespace {
