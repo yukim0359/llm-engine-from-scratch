@@ -637,3 +637,165 @@ TEST(TensorTest, InvalidNarrowRangeCuda) {
     EXPECT_THROW(x.narrow(0, 5, 0), std::invalid_argument);
     EXPECT_THROW(x.narrow(1, 2, 5), std::invalid_argument);
 }
+
+TEST(TensorTest, CopyCpuToCpu) {
+    auto src = Tensor::from_host({3}, std::vector<float>{1, 2, 3}, Device::Cpu);
+    Tensor dst({3}, DType::FP32, Device::Cpu);
+
+    auto& ret = dst.copy_(src);
+
+    EXPECT_EQ(&ret, &dst);
+    EXPECT_EQ(dst.to_host<float>(), (std::vector<float>{1, 2, 3}));
+}
+
+TEST(TensorTest, CopyCpuToCuda) {
+    auto src = Tensor::from_host({3}, std::vector<float>{1, 2, 3}, Device::Cpu);
+    Tensor dst({3}, DType::FP32, Device::Cuda);
+
+    dst.copy_(src);
+
+    EXPECT_EQ(dst.device(), Device::Cuda);
+    EXPECT_EQ(dst.to_host<float>(), (std::vector<float>{1, 2, 3}));
+}
+
+TEST(TensorTest, CopyCudaToCpu) {
+    auto src = Tensor::from_host({3}, std::vector<float>{1, 2, 3}, Device::Cuda);
+    Tensor dst({3}, DType::FP32, Device::Cpu);
+
+    dst.copy_(src);
+
+    EXPECT_EQ(dst.device(), Device::Cpu);
+    EXPECT_EQ(dst.to_host<float>(), (std::vector<float>{1, 2, 3}));
+}
+
+TEST(TensorTest, CopyCudaToCuda) {
+    auto src = Tensor::from_host({3}, std::vector<float>{1, 2, 3}, Device::Cuda);
+    Tensor dst({3}, DType::FP32, Device::Cuda);
+
+    dst.copy_(src);
+
+    EXPECT_EQ(dst.device(), Device::Cuda);
+    EXPECT_EQ(dst.to_host<float>(), (std::vector<float>{1, 2, 3}));
+}
+
+TEST(TensorTest, CopyIntoNarrow) {
+    auto x = Tensor::from_host({5}, std::vector<float>{0, 0, 0, 0, 0}, Device::Cpu);
+    auto y = Tensor::from_host({2}, std::vector<float>{10, 20}, Device::Cpu);
+
+    x.narrow(0, 2, 2).copy_(y);
+
+    EXPECT_EQ(x.to_host<float>(), (std::vector<float>{0, 0, 10, 20, 0}));
+}
+
+TEST(TensorTest, CopyIntoNarrowCuda) {
+    auto x = Tensor::from_host({5}, std::vector<float>{0, 0, 0, 0, 0}, Device::Cuda);
+    auto y = Tensor::from_host({2}, std::vector<float>{10, 20}, Device::Cuda);
+
+    x.narrow(0, 2, 2).copy_(y);
+
+    EXPECT_EQ(x.to_host<float>(), (std::vector<float>{0, 0, 10, 20, 0}));
+}
+
+TEST(TensorTest, CopyFromNarrow) {
+    auto x = Tensor::from_host({5}, std::vector<float>{1, 2, 3, 4, 5}, Device::Cpu);
+    Tensor dst({2}, DType::FP32, Device::Cpu);
+
+    dst.copy_(x.narrow(0, 1, 2));
+
+    EXPECT_EQ(dst.to_host<float>(), (std::vector<float>{2, 3}));
+}
+
+TEST(TensorTest, CopyFromNarrowCuda) {
+    auto x = Tensor::from_host({5}, std::vector<float>{1, 2, 3, 4, 5}, Device::Cuda);
+    Tensor dst({2}, DType::FP32, Device::Cuda);
+
+    dst.copy_(x.narrow(0, 1, 2));
+
+    EXPECT_EQ(dst.to_host<float>(), (std::vector<float>{2, 3}));
+}
+
+TEST(TensorTest, SelfCopy) {
+    auto x = Tensor::from_host({3}, std::vector<float>{1, 2, 3}, Device::Cpu);
+    void* ptr = x.data();
+
+    x.copy_(x);
+
+    EXPECT_EQ(x.data(), ptr);
+    EXPECT_EQ(x.to_host<float>(), (std::vector<float>{1, 2, 3}));
+}
+
+TEST(TensorTest, SelfCopyCuda) {
+    auto x = Tensor::from_host({3}, std::vector<float>{1, 2, 3}, Device::Cuda);
+    void* ptr = x.data();
+
+    x.copy_(x);
+
+    EXPECT_EQ(x.data(), ptr);
+    EXPECT_EQ(x.to_host<float>(), (std::vector<float>{1, 2, 3}));
+}
+
+TEST(TensorTest, SharedStorageDisjoint) {
+    auto x = Tensor::from_host({6}, std::vector<float>{0, 0, 0, 1, 2, 3}, Device::Cpu);
+
+    x.narrow(0, 0, 3).copy_(x.narrow(0, 3, 3));
+
+    EXPECT_EQ(x.to_host<float>(), (std::vector<float>{1, 2, 3, 1, 2, 3}));
+}
+
+TEST(TensorTest, SharedStorageDisjointCuda) {
+    auto x = Tensor::from_host({6}, std::vector<float>{0, 0, 0, 1, 2, 3}, Device::Cuda);
+
+    x.narrow(0, 0, 3).copy_(x.narrow(0, 3, 3));
+
+    EXPECT_EQ(x.to_host<float>(), (std::vector<float>{1, 2, 3, 1, 2, 3}));
+}
+
+TEST(TensorTest, OverlappingCopy) {
+    Tensor x({8}, DType::FP32, Device::Cpu);
+
+    EXPECT_THROW(x.narrow(0, 2, 3).copy_(x.narrow(0, 1, 3)), std::invalid_argument);
+}
+
+TEST(TensorTest, OverlappingCopyCuda) {
+    Tensor x({8}, DType::FP32, Device::Cuda);
+
+    EXPECT_THROW(x.narrow(0, 2, 3).copy_(x.narrow(0, 1, 3)), std::invalid_argument);
+}
+
+TEST(TensorTest, EmptyCopy) {
+    Tensor src({0, 4}, DType::FP32, Device::Cpu);
+    Tensor dst({0, 4}, DType::FP32, Device::Cpu);
+
+    auto& ret = dst.copy_(src);
+
+    EXPECT_EQ(&ret, &dst);
+    EXPECT_EQ(dst.numel(), 0u);
+}
+
+TEST(TensorTest, EmptyCopyCuda) {
+    Tensor src({0, 4}, DType::FP32, Device::Cuda);
+    Tensor dst({0, 4}, DType::FP32, Device::Cuda);
+
+    dst.copy_(src);
+
+    EXPECT_EQ(dst.device(), Device::Cuda);
+    EXPECT_EQ(dst.numel(), 0u);
+}
+
+TEST(TensorTest, InvalidCopyInput) {
+    auto a = Tensor::from_host({2, 3}, std::vector<float>{1, 2, 3, 4, 5, 6}, Device::Cpu);
+    auto b = Tensor::from_host({3}, std::vector<float>{1, 2, 3}, Device::Cpu);
+    Tensor c({2, 3}, DType::FP16, Device::Cpu);
+    auto t = a.transpose(0, 1);
+
+    EXPECT_THROW(a.copy_(b), std::invalid_argument);
+    EXPECT_THROW(c.copy_(a), std::invalid_argument);
+    EXPECT_THROW(t.copy_(a.transpose(0, 1).contiguous()), std::invalid_argument);
+
+    Tensor dst({3, 2}, DType::FP32, Device::Cpu);
+    ASSERT_FALSE(t.is_contiguous());
+    EXPECT_THROW(dst.copy_(t), std::invalid_argument);
+
+    EXPECT_THROW(Tensor{}.copy_(a), std::invalid_argument);
+    EXPECT_THROW(a.copy_(Tensor{}), std::invalid_argument);
+}

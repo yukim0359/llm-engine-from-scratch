@@ -315,34 +315,68 @@ Tensor Tensor::narrow(int dim, int64_t start, int64_t length) const {
     return out;
 }
 
+Tensor& Tensor::copy_(const Tensor& src) {
+    LLM_PROFILE_FUNCTION();
+
+    if (!storage_ || !src.storage_) {
+        throw std::invalid_argument("undefined tensor");
+    }
+    if (shape_ != src.shape_) {
+        throw std::invalid_argument("copy_ shape mismatch");
+    }
+    if (dtype_ != src.dtype_) {
+        throw std::invalid_argument("copy_ dtype mismatch");
+    }
+    if (!is_contiguous() || !src.is_contiguous()) {
+        throw std::invalid_argument("copy_ requires contiguous tensors");
+    }
+
+    if (numel_ == 0) {
+        return *this;
+    }
+
+    if (storage_ == src.storage_) {
+        if (storage_offset_ == src.storage_offset_) {
+            return *this;
+        }
+
+        const size_t distance = storage_offset_ > src.storage_offset_
+                                    ? storage_offset_ - src.storage_offset_
+                                    : src.storage_offset_ - storage_offset_;
+
+        if (distance < numel_) {
+            throw std::invalid_argument("copy_ overlapping memory regions");
+        }
+    }
+
+    const size_t bytes = nbytes();
+
+    if (device() == Device::Cpu) {
+        if (src.device() == Device::Cpu) {
+            std::memcpy(data(), src.data(), bytes);
+        } else {
+            copy_d2h(data(), src.data(), bytes);
+        }
+    } else {
+        if (src.device() == Device::Cpu) {
+            copy_h2d(data(), src.data(), bytes);
+        } else {
+            check_cuda(cudaMemcpyAsync(data(), src.data(), bytes, cudaMemcpyDeviceToDevice,
+                                       get_cuda_context().stream()),
+                       "copy_ D2D");
+        }
+    }
+
+    return *this;
+}
+
 Tensor Tensor::copy_to(Device dst_device) const {
     if (!is_contiguous()) {
         return contiguous().copy_to(dst_device);
     }
 
     Tensor result(shape_, dtype_, dst_device);
-
-    const size_t bytes = nbytes();
-    if (bytes == 0) {
-        return result;
-    }
-
-    if (device() == Device::Cpu) {
-        if (dst_device == Device::Cpu) {
-            std::memcpy(result.data(), data(), bytes);
-        } else {
-            copy_h2d(result.data(), data(), bytes);
-        }
-    } else {
-        if (dst_device == Device::Cpu) {
-            copy_d2h(result.data(), data(), bytes);
-        } else {
-            check_cuda(cudaMemcpyAsync(result.data(), data(), bytes, cudaMemcpyDeviceToDevice,
-                                       get_cuda_context().stream()),
-                       "cudaMemcpyAsync D2D");
-        }
-    }
-
+    result.copy_(*this);
     return result;
 }
 

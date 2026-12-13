@@ -89,6 +89,7 @@ public:
 
     Tensor clone() const;
     Tensor contiguous() const;
+    Tensor& copy_(const Tensor& src);
     Tensor view(std::vector<int64_t> shape) const;
     Tensor reshape(std::vector<int64_t> shape) const;
     Tensor transpose(int dim0, int dim1) const;
