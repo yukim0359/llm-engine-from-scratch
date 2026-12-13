@@ -15,7 +15,7 @@ Model load_model(const std::filesystem::path& dir, std::optional<DType> dtype) {
     const CheckpointConfig checkpoint = load_config(dir / "config.json");
     const ModelConfig& config = checkpoint.model;
 
-    SafetensorsFile file(dir / "model.safetensors");
+    SafetensorsCheckpoint file(dir);
 
     const auto load = [&](const std::string& name) {
         Tensor t = file.load(name);

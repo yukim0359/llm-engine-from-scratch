@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -28,6 +29,21 @@ private:
     std::filesystem::path path_;
     uint64_t data_start_ = 0;
     std::unordered_map<std::string, TensorInfo> entries_;
+};
+
+class SafetensorsCheckpoint {
+public:
+    explicit SafetensorsCheckpoint(const std::filesystem::path& dir);
+
+    Tensor load(const std::string& name) const;
+
+private:
+    // For unsharded checkpoints.
+    std::unique_ptr<SafetensorsFile> single_file_;
+
+    // For sharded checkpoints.
+    std::unordered_map<std::string, std::string> weight_map_;
+    std::unordered_map<std::string, std::unique_ptr<SafetensorsFile>> files_;
 };
 
 }  // namespace llm

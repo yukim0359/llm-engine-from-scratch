@@ -24,6 +24,7 @@ add_executable(engine_tests
   test_model.cpp
   test_kv_cache.cpp
   test_safetensors.cpp
+  test_safetensors_checkpoint.cpp
   test_config_loader.cpp
   test_model_loader.cpp
   test_weight_utils.cpp

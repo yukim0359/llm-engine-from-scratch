@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <fstream>
 #include <limits>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
@@ -274,6 +275,65 @@ Tensor SafetensorsFile::load(const std::string& name) const {
         check_cuda(cudaStreamSynchronize(stream), "load tensor synchronize");
     }
     return out;
+}
+
+SafetensorsCheckpoint::SafetensorsCheckpoint(const std::filesystem::path& dir) {
+    const auto index_path = dir / "model.safetensors.index.json";
+
+    // Unsharded checkpoint.
+    if (!std::filesystem::exists(index_path)) {
+        single_file_ = std::make_unique<SafetensorsFile>(dir / "model.safetensors");
+        return;
+    }
+
+    // Sharded checkpoint.
+    std::ifstream stream(index_path);
+    if (!stream) {
+        throw std::runtime_error("Failed to open safetensors index");
+    }
+
+    const auto index = nlohmann::json::parse(stream);
+
+    if (!index.contains("weight_map") || !index["weight_map"].is_object() ||
+        index["weight_map"].empty()) {
+        throw std::runtime_error("Invalid safetensors weight_map");
+    }
+
+    for (const auto& [name, value] : index["weight_map"].items()) {
+        if (!value.is_string()) {
+            throw std::runtime_error("Invalid shard filename");
+        }
+
+        const auto filename = value.get<std::string>();
+        const std::filesystem::path path(filename);
+
+        if (filename.empty() || path.filename() != path || path.extension() != ".safetensors") {
+            throw std::runtime_error("Invalid shard path: " + filename);
+        }
+
+        if (!files_.contains(filename)) {
+            files_.emplace(filename, std::make_unique<SafetensorsFile>(dir / filename));
+        }
+
+        if (!files_.at(filename)->contains(name)) {
+            throw std::runtime_error("Weight " + name + " not found in shard " + filename);
+        }
+
+        weight_map_.emplace(name, filename);
+    }
+}
+
+Tensor SafetensorsCheckpoint::load(const std::string& name) const {
+    if (single_file_) {
+        return single_file_->load(name);
+    }
+
+    const auto it = weight_map_.find(name);
+    if (it == weight_map_.end()) {
+        throw std::out_of_range("Weight not found: " + name);
+    }
+
+    return files_.at(it->second)->load(name);
 }
 
 }  // namespace llm
