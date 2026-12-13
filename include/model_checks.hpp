@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cmath>
+#include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -35,6 +37,10 @@ inline void validate_config(const ModelConfig& config) {
     }
     if (!std::isfinite(config.rope_theta) || config.rope_theta <= 0.f) {
         throw std::invalid_argument("rope_theta must be finite and positive");
+    }
+    if (config.max_position_embeddings <= 0 ||
+        config.max_position_embeddings > std::numeric_limits<int32_t>::max()) {
+        throw std::invalid_argument("max_position_embeddings must fit in INT32 and be positive");
     }
 }
 

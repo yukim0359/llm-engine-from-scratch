@@ -61,6 +61,7 @@ add_library(engine
   src/safetensors.cpp
   src/model_loader.cpp
   src/tokenizer.cpp
+  src/generation.cpp
 )
 
 target_include_directories(engine PUBLIC
@@ -77,6 +78,9 @@ target_link_libraries(engine PUBLIC
 
 add_executable(forward examples/forward.cpp)
 target_link_libraries(forward PRIVATE engine)
+
+add_executable(generate examples/generate.cpp)
+target_link_libraries(generate PRIVATE engine)
 
 include(CTest)
 if(BUILD_TESTING)

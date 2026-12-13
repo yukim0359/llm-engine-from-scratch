@@ -16,6 +16,10 @@ struct ModelConfig {
 
     float rms_norm_eps = 1e-5f;
     float rope_theta = 10000.f;
+
+    int32_t bos_token_id = -1;
+    int32_t eos_token_id = -1;
+    int64_t max_position_embeddings = 0;
 };
 
 struct TransformerBlockWeights {

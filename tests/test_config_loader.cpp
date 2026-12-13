@@ -21,10 +21,21 @@ fs::path write_config(const std::string& name, const nlohmann::json& j) {
 
 nlohmann::json valid_tinyllama_config() {
     return {
-        {"model_type", "llama"},        {"hidden_act", "silu"},      {"vocab_size", 32000},
-        {"hidden_size", 2048},          {"intermediate_size", 5632}, {"num_hidden_layers", 22},
-        {"num_attention_heads", 32},    {"num_key_value_heads", 4},  {"rms_norm_eps", 1e-5},
-        {"rope_theta", 10000.0},        {"attention_bias", false},   {"mlp_bias", false},
+        {"model_type", "llama"},
+        {"hidden_act", "silu"},
+        {"vocab_size", 32000},
+        {"hidden_size", 2048},
+        {"intermediate_size", 5632},
+        {"num_hidden_layers", 22},
+        {"num_attention_heads", 32},
+        {"num_key_value_heads", 4},
+        {"rms_norm_eps", 1e-5},
+        {"rope_theta", 10000.0},
+        {"bos_token_id", 1},
+        {"eos_token_id", 2},
+        {"max_position_embeddings", 2048},
+        {"attention_bias", false},
+        {"mlp_bias", false},
         {"tie_word_embeddings", false},
     };
 }
@@ -44,6 +55,9 @@ TEST(ConfigLoaderTest, LoadTinyLlamaLike) {
     EXPECT_EQ(ckpt.model.head_dim, 64);
     EXPECT_FLOAT_EQ(ckpt.model.rms_norm_eps, 1e-5f);
     EXPECT_FLOAT_EQ(ckpt.model.rope_theta, 10000.f);
+    EXPECT_EQ(ckpt.model.bos_token_id, 1);
+    EXPECT_EQ(ckpt.model.eos_token_id, 2);
+    EXPECT_EQ(ckpt.model.max_position_embeddings, 2048);
     EXPECT_FALSE(ckpt.tie_word_embeddings);
     fs::remove(path);
 }

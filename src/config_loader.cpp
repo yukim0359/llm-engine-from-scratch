@@ -57,6 +57,9 @@ CheckpointConfig load_config(const std::filesystem::path& path) {
                                         : c.hidden_size / c.num_attention_heads;
     c.rms_norm_eps = j.at("rms_norm_eps").get<float>();
     c.rope_theta = j.value("rope_theta", 10000.f);
+    c.bos_token_id = j.value("bos_token_id", -1);
+    c.eos_token_id = j.value("eos_token_id", -1);
+    c.max_position_embeddings = parse_nonnegative_int64(j.at("max_position_embeddings"));
 
     validate_config(c);
 

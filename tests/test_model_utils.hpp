@@ -18,6 +18,9 @@ inline ModelConfig tiny_config(int64_t layers = 1) {
     c.head_dim = 4;
     c.rms_norm_eps = 1e-5f;
     c.rope_theta = 10000.f;
+    c.bos_token_id = 1;
+    c.eos_token_id = 2;
+    c.max_position_embeddings = 32;
     return c;
 }
 
