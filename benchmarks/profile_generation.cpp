@@ -1,11 +1,11 @@
+#include <cuda_profiler_api.h>
+
 #include <cstdint>
 #include <iostream>
 #include <random>
 #include <stdexcept>
 #include <string>
 #include <vector>
-
-#include <cuda_profiler_api.h>
 
 #include "llm/core/cuda_check.hpp"
 #include "llm/core/cuda_context.hpp"
@@ -69,7 +69,7 @@ int main(int argc, char** argv) {
     check_cuda(cudaStreamSynchronize(get_cuda_context().stream()), "profile synchronize");
     check_cuda(cudaProfilerStop(), "profiler stop");
 
-    std::cout << "profiled prompt_len=" << prompt_len << " output_tokens="
-              << (result.size() - prompt.size()) << '\n';
+    std::cout << "profiled prompt_len=" << prompt_len
+              << " output_tokens=" << (result.size() - prompt.size()) << '\n';
     return 0;
 }
