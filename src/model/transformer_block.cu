@@ -90,10 +90,9 @@ Tensor transformer_block(const Tensor& x, const Tensor& position_ids,
     }
 
     auto h = rmsnorm(x, w.input_layernorm, config.rms_norm_eps);
-    auto r = add(x, self_attention(h, position_ids, w.attention, config, cache, past_len));
-
-    h = rmsnorm(r, w.post_attention_layernorm, config.rms_norm_eps);
-    return add(r, mlp(h, w.mlp));
+    auto attn = self_attention(h, position_ids, w.attention, config, cache, past_len);
+    auto [r, h_mlp] = add_rmsnorm(x, attn, w.post_attention_layernorm, config.rms_norm_eps);
+    return add(r, mlp(h_mlp, w.mlp));
 }
 
 }  // namespace llm

@@ -1,6 +1,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 
 #include "llm/core/cuda_check.hpp"
 #include "llm/core/cuda_context.hpp"
@@ -44,11 +45,39 @@ __global__ void rmsnorm_kernel(const T* __restrict__ x, const T* __restrict__ we
     }
 }
 
-}  // namespace
+template <typename T>
+__global__ void add_rmsnorm_kernel(const T* __restrict__ x, const T* __restrict__ y,
+                                   const T* __restrict__ weight, T* __restrict__ residual,
+                                   T* __restrict__ normalized, size_t M, size_t K, float eps) {
+    const size_t row = blockIdx.x;
+    if (row >= M) {
+        return;
+    }
 
-Tensor rmsnorm(const Tensor& x, const Tensor& weight, float eps) {
-    LLM_PROFILE_FUNCTION();
+    const T* x_row = x + row * K;
+    const T* y_row = y + row * K;
+    T* r_row = residual + row * K;
+    T* n_row = normalized + row * K;
 
+    float sum = 0.f;
+    for (size_t i = threadIdx.x; i < K; i += blockDim.x) {
+        const T residual_value =
+            static_cast<T>(static_cast<float>(x_row[i]) + static_cast<float>(y_row[i]));
+        r_row[i] = residual_value;
+        const float r = static_cast<float>(residual_value);
+        sum += r * r;
+    }
+    sum = block_reduce_sum<kBlockSize>(sum);
+    const float inv = rsqrtf(sum / static_cast<float>(K) + eps);
+
+    for (size_t i = threadIdx.x; i < K; i += blockDim.x) {
+        const float v = static_cast<float>(r_row[i]);
+        const float w = static_cast<float>(weight[i]);
+        n_row[i] = static_cast<T>(v * inv * w);
+    }
+}
+
+void validate_rmsnorm_args(const Tensor& x, const Tensor& weight, float eps) {
     if (!std::isfinite(eps) || eps <= 0.f) {
         throw std::invalid_argument("eps must be finite and positive");
     }
@@ -70,7 +99,16 @@ Tensor rmsnorm(const Tensor& x, const Tensor& weight, float eps) {
     if (K64 == 0) {
         throw std::invalid_argument("rmsnorm requires K > 0");
     }
+}
 
+}  // namespace
+
+Tensor rmsnorm(const Tensor& x, const Tensor& weight, float eps) {
+    LLM_PROFILE_FUNCTION();
+
+    validate_rmsnorm_args(x, weight, eps);
+
+    const int64_t K64 = x.shape().back();
     const size_t rows = x.numel() / static_cast<size_t>(K64);
     if (rows > static_cast<size_t>(std::numeric_limits<int>::max())) {
         throw std::overflow_error("M does not fit in int");
@@ -80,18 +118,58 @@ Tensor rmsnorm(const Tensor& x, const Tensor& weight, float eps) {
     const size_t K = static_cast<size_t>(K64);
     const DType dtype = x.dtype();
 
-    Tensor y(x.shape(), dtype, Device::Cuda);
+    Tensor out(x.shape(), dtype, Device::Cuda);
     if (M == 0) {
-        return y;
+        return out;
     }
 
     dispatch_float(dtype, [&]<typename T>() {
         rmsnorm_kernel<T><<<static_cast<int>(M), kBlockSize, 0, get_cuda_context().stream()>>>(
-            x.data<T>(), weight.data<T>(), y.data<T>(), M, K, eps);
+            x.data<T>(), weight.data<T>(), out.data<T>(), M, K, eps);
         check_cuda(cudaGetLastError(), "rmsnorm_kernel launch");
     });
 
-    return y;
+    return out;
+}
+
+std::pair<Tensor, Tensor> add_rmsnorm(const Tensor& x, const Tensor& y, const Tensor& weight,
+                                      float eps) {
+    LLM_PROFILE_FUNCTION();
+
+    validate_rmsnorm_args(x, weight, eps);
+    require_cuda_contiguous_floating(y, "y");
+
+    if (x.dtype() != y.dtype()) {
+        throw std::invalid_argument("dtype mismatch");
+    }
+    if (x.shape() != y.shape()) {
+        throw std::invalid_argument("shape mismatch");
+    }
+
+    const int64_t K64 = x.shape().back();
+    const size_t rows = x.numel() / static_cast<size_t>(K64);
+    if (rows > static_cast<size_t>(std::numeric_limits<int>::max())) {
+        throw std::overflow_error("M does not fit in int");
+    }
+
+    const size_t M = rows;
+    const size_t K = static_cast<size_t>(K64);
+    const DType dtype = x.dtype();
+
+    Tensor residual(x.shape(), dtype, Device::Cuda);
+    Tensor normalized(x.shape(), dtype, Device::Cuda);
+    if (M == 0) {
+        return {std::move(residual), std::move(normalized)};
+    }
+
+    dispatch_float(dtype, [&]<typename T>() {
+        add_rmsnorm_kernel<T><<<static_cast<int>(M), kBlockSize, 0, get_cuda_context().stream()>>>(
+            x.data<T>(), y.data<T>(), weight.data<T>(), residual.data<T>(), normalized.data<T>(), M,
+            K, eps);
+        check_cuda(cudaGetLastError(), "add_rmsnorm_kernel launch");
+    });
+
+    return {std::move(residual), std::move(normalized)};
 }
 
 }  // namespace llm

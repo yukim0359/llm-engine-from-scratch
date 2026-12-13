@@ -13,6 +13,7 @@ add_executable(engine_tests
   test_tensor.cpp
   test_linear.cpp
   test_rmsnorm.cpp
+  test_add_rmsnorm.cpp
   test_elementwise.cpp
   test_swiglu.cpp
   test_embedding.cpp

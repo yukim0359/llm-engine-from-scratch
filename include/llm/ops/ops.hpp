@@ -1,5 +1,7 @@
 #pragma once
 
+#include <utility>
+
 #include "llm/core/tensor.hpp"
 
 namespace llm {
@@ -10,6 +12,10 @@ Tensor linear(const Tensor& x, const Tensor& weight, const Tensor* bias = nullpt
 
 // y_i = x_i / sqrt(mean(x^2) + eps) * weight_i over the last dim. FP32 accumulate.
 Tensor rmsnorm(const Tensor& x, const Tensor& weight, float eps = 1e-6f);
+
+// residual = x + y; normalized = rmsnorm(residual, weight, eps). Same shape as x/y.
+std::pair<Tensor, Tensor> add_rmsnorm(const Tensor& x, const Tensor& y, const Tensor& weight,
+                                      float eps = 1e-6f);
 
 // Elementwise ops; same shape/dtype/device; FP32 accumulate.
 Tensor add(const Tensor& x, const Tensor& y);
