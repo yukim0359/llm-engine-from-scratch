@@ -82,6 +82,9 @@ target_link_libraries(forward PRIVATE engine)
 add_executable(generate examples/generate.cpp)
 target_link_libraries(generate PRIVATE engine)
 
+add_executable(benchmark_generation benchmarks/benchmark_generation.cpp)
+target_link_libraries(benchmark_generation PRIVATE engine)
+
 include(CTest)
 if(BUILD_TESTING)
   add_subdirectory(tests)

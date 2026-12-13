@@ -33,7 +33,8 @@ int32_t greedy_next_token(const Tensor& logits) {
 }
 
 std::vector<int32_t> generate_greedy(const Model& model, std::vector<int32_t> tokens,
-                                     const GenerationConfig& config) {
+                                     const GenerationConfig& config,
+                                     const TokenCallback& on_token) {
     if (tokens.empty()) {
         throw std::invalid_argument("empty prompt");
     }
@@ -60,6 +61,10 @@ std::vector<int32_t> generate_greedy(const Model& model, std::vector<int32_t> to
         const int32_t next = greedy_next_token(logits);
 
         tokens.push_back(next);
+
+        if (on_token) {
+            on_token(next);
+        }
 
         if (next == eos_id) {
             break;
