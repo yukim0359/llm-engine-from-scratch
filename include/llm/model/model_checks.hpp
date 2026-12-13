@@ -69,8 +69,7 @@ inline void validate_block_weights(const TransformerBlockWeights& w, const Model
     require_weight(w.attention.qkv_proj, "qkv_proj", {C + 2 * kv_dim, C}, dtype);
     require_weight(w.attention.o_proj, "o_proj", {C, C}, dtype);
     require_weight(w.post_attention_layernorm, "post_attention_layernorm", {C}, dtype);
-    require_weight(w.mlp.gate_proj, "gate_proj", {I, C}, dtype);
-    require_weight(w.mlp.up_proj, "up_proj", {I, C}, dtype);
+    require_weight(w.mlp.gate_up_proj, "gate_up_proj", {2 * I, C}, dtype);
     require_weight(w.mlp.down_proj, "down_proj", {C, I}, dtype);
 }
 

@@ -90,6 +90,21 @@ Tensor unary_op(const Tensor& x, Op op) {
     return out;
 }
 
+template <typename T>
+__global__ void swiglu_kernel(const T* __restrict__ x, T* __restrict__ y, size_t numel, size_t I) {
+    const size_t stride = static_cast<size_t>(blockDim.x) * gridDim.x;
+    for (size_t idx = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x; idx < numel;
+         idx += stride) {
+        const size_t row = idx / I;
+        const size_t col = idx % I;
+        const size_t base = row * (2 * I);
+
+        const float gate = static_cast<float>(x[base + col]);
+        const float up = static_cast<float>(x[base + I + col]);
+        y[idx] = static_cast<T>(SiluOp{}(gate)*up);
+    }
+}
+
 }  // namespace
 
 Tensor add(const Tensor& x, const Tensor& y) {
@@ -102,10 +117,42 @@ Tensor mul(const Tensor& x, const Tensor& y) {
     return binary_op(x, y, MulOp{});
 }
 
-// TODO: fuse as swiglu(gate, up) = silu(gate) * up in one kernel
 Tensor silu(const Tensor& x) {
     LLM_PROFILE_FUNCTION();
     return unary_op(x, SiluOp{});
+}
+
+Tensor swiglu(const Tensor& x) {
+    LLM_PROFILE_FUNCTION();
+
+    require_cuda_contiguous_floating(x, "x");
+
+    if (x.shape().empty()) {
+        throw std::invalid_argument("swiglu requires rank >= 1");
+    }
+
+    const int64_t K = x.shape().back();
+    if (K <= 0 || K % 2 != 0) {
+        throw std::invalid_argument("swiglu requires positive even last dimension");
+    }
+
+    const int64_t I = K / 2;
+    auto shape = x.shape();
+    shape.back() = I;
+
+    Tensor y(shape, x.dtype(), Device::Cuda);
+    if (y.numel() == 0) {
+        return y;
+    }
+
+    dispatch_float(x.dtype(), [&]<typename T>() {
+        swiglu_kernel<T><<<elementwise_grid_size(y.numel(), kBlockSize), kBlockSize, 0,
+                           get_cuda_context().stream()>>>(x.data<T>(), y.data<T>(), y.numel(),
+                                                          static_cast<size_t>(I));
+        check_cuda(cudaGetLastError(), "swiglu_kernel launch");
+    });
+
+    return y;
 }
 
 }  // namespace llm

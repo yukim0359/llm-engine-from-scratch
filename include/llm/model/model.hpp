@@ -31,8 +31,7 @@ struct AttentionWeights {
 };
 
 struct MLPWeights {
-    Tensor gate_proj;
-    Tensor up_proj;
+    Tensor gate_up_proj;  // [2I, C]
     Tensor down_proj;
 };
 

@@ -46,9 +46,9 @@ Tensor self_attention(const Tensor& x, const Tensor& position_ids, const Attenti
 Tensor mlp(const Tensor& x, const MLPWeights& w) {
     LLM_PROFILE_FUNCTION();
 
-    auto gate = silu(linear(x, w.gate_proj));
-    auto up = linear(x, w.up_proj);
-    return linear(mul(gate, up), w.down_proj);
+    auto gate_up = linear(x, w.gate_up_proj);
+    auto h = swiglu(gate_up);
+    return linear(h, w.down_proj);
 }
 
 }  // namespace

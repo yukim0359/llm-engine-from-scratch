@@ -16,6 +16,9 @@ Tensor add(const Tensor& x, const Tensor& y);
 Tensor mul(const Tensor& x, const Tensor& y);
 Tensor silu(const Tensor& x);
 
+// y[..., i] = silu(x[..., i]) * x[..., I+i] with I = last_dim/2. Input [..., 2I] -> [..., I].
+Tensor swiglu(const Tensor& x);
+
 // Gather weight rows by token ids. ids: INT32 [...], weight: [V, D] -> [..., D].
 Tensor embedding(const Tensor& ids, const Tensor& weight);
 

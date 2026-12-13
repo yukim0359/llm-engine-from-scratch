@@ -95,8 +95,7 @@ TEST(WeightUtilsTest, InvalidInput) {
     const Tensor wrong_device = b.to(Device::Cpu);
     EXPECT_THROW(concat_rows({a, wrong_device}), std::invalid_argument);
 
-    const Tensor non_contig =
-        host_matrix({3, 2}, {1, 2, 3, 4, 5, 6}, Device::Cuda).transpose(0, 1);
+    const Tensor non_contig = host_matrix({3, 2}, {1, 2, 3, 4, 5, 6}, Device::Cuda).transpose(0, 1);
     ASSERT_EQ(non_contig.shape(), a.shape());
     ASSERT_FALSE(non_contig.is_contiguous());
     EXPECT_THROW(concat_rows({non_contig}), std::invalid_argument);

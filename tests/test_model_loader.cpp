@@ -75,10 +75,11 @@ std::vector<HostTensor> weights_to_host_tensors(const ModelConfig& c, const Mode
             host_tensor_from_cuda<float>(p + "self_attn.o_proj.weight", layer.attention.o_proj));
         tensors.push_back(host_tensor_from_cuda<float>(p + "post_attention_layernorm.weight",
                                                        layer.post_attention_layernorm));
-        tensors.push_back(
-            host_tensor_from_cuda<float>(p + "mlp.gate_proj.weight", layer.mlp.gate_proj));
-        tensors.push_back(
-            host_tensor_from_cuda<float>(p + "mlp.up_proj.weight", layer.mlp.up_proj));
+        const int64_t I = c.intermediate_size;
+        tensors.push_back(host_tensor_from_cuda<float>(p + "mlp.gate_proj.weight",
+                                                       layer.mlp.gate_up_proj.narrow(0, 0, I)));
+        tensors.push_back(host_tensor_from_cuda<float>(p + "mlp.up_proj.weight",
+                                                       layer.mlp.gate_up_proj.narrow(0, I, I)));
         tensors.push_back(
             host_tensor_from_cuda<float>(p + "mlp.down_proj.weight", layer.mlp.down_proj));
     }

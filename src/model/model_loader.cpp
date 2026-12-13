@@ -26,6 +26,7 @@ Model load_model(const std::filesystem::path& dir, std::optional<DType> dtype) {
     const DType weight_dtype = embed.dtype();
 
     const int64_t C = config.hidden_size;
+    const int64_t I = config.intermediate_size;
     const int64_t Q = config.num_attention_heads * config.head_dim;
     const int64_t KV = config.num_key_value_heads * config.head_dim;
 
@@ -48,8 +49,12 @@ Model load_model(const std::filesystem::path& dir, std::optional<DType> dtype) {
 
         w.attention.o_proj = load(p + "self_attn.o_proj.weight");
         w.post_attention_layernorm = load(p + "post_attention_layernorm.weight");
-        w.mlp.gate_proj = load(p + "mlp.gate_proj.weight");
-        w.mlp.up_proj = load(p + "mlp.up_proj.weight");
+
+        Tensor gate = load(p + "mlp.gate_proj.weight");
+        Tensor up = load(p + "mlp.up_proj.weight");
+        require_weight(gate, "gate_proj", {I, C}, weight_dtype);
+        require_weight(up, "up_proj", {I, C}, weight_dtype);
+        w.mlp.gate_up_proj = concat_rows({gate, up});
         w.mlp.down_proj = load(p + "mlp.down_proj.weight");
         layers.push_back(std::move(w));
     }

@@ -50,8 +50,9 @@ TransformerBlockWeights make_block_weights(const ModelConfig& c, uint32_t seed) 
     w.attention.qkv_proj = concat_rows({q, k, v});
     w.attention.o_proj = rand_weight<T>({C, Hq * D}, seed++);
     w.post_attention_layernorm = rand_weight<T>({C}, seed++);
-    w.mlp.gate_proj = rand_weight<T>({I, C}, seed++);
-    w.mlp.up_proj = rand_weight<T>({I, C}, seed++);
+    auto gate = rand_weight<T>({I, C}, seed++);
+    auto up = rand_weight<T>({I, C}, seed++);
+    w.mlp.gate_up_proj = concat_rows({gate, up});
     w.mlp.down_proj = rand_weight<T>({C, I}, seed++);
     return w;
 }

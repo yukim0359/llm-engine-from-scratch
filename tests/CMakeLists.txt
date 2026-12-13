@@ -14,6 +14,7 @@ add_executable(engine_tests
   test_linear.cpp
   test_rmsnorm.cpp
   test_elementwise.cpp
+  test_swiglu.cpp
   test_embedding.cpp
   test_rope.cpp
   test_softmax.cpp
