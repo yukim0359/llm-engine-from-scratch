@@ -7,13 +7,18 @@
 #include "config_loader.hpp"
 #include "safetensors.hpp"
 
-Model load_model(const std::filesystem::path& dir) {
+Model load_model(const std::filesystem::path& dir, std::optional<DType> dtype) {
     const CheckpointConfig checkpoint = load_config(dir / "config.json");
     const ModelConfig& config = checkpoint.model;
 
     SafetensorsFile file(dir / "model.safetensors");
 
-    Tensor embed = file.load("model.embed_tokens.weight");
+    const auto load = [&](const std::string& name) {
+        Tensor t = file.load(name);
+        return dtype ? t.to(*dtype) : t;
+    };
+
+    Tensor embed = load("model.embed_tokens.weight");
 
     std::vector<TransformerBlockWeights> layers;
     layers.reserve(static_cast<size_t>(config.num_hidden_layers));
@@ -22,20 +27,20 @@ Model load_model(const std::filesystem::path& dir) {
         const std::string p = "model.layers." + std::to_string(i) + ".";
 
         TransformerBlockWeights w;
-        w.input_layernorm = file.load(p + "input_layernorm.weight");
-        w.q_proj = file.load(p + "self_attn.q_proj.weight");
-        w.k_proj = file.load(p + "self_attn.k_proj.weight");
-        w.v_proj = file.load(p + "self_attn.v_proj.weight");
-        w.o_proj = file.load(p + "self_attn.o_proj.weight");
-        w.post_attention_layernorm = file.load(p + "post_attention_layernorm.weight");
-        w.gate_proj = file.load(p + "mlp.gate_proj.weight");
-        w.up_proj = file.load(p + "mlp.up_proj.weight");
-        w.down_proj = file.load(p + "mlp.down_proj.weight");
+        w.input_layernorm = load(p + "input_layernorm.weight");
+        w.q_proj = load(p + "self_attn.q_proj.weight");
+        w.k_proj = load(p + "self_attn.k_proj.weight");
+        w.v_proj = load(p + "self_attn.v_proj.weight");
+        w.o_proj = load(p + "self_attn.o_proj.weight");
+        w.post_attention_layernorm = load(p + "post_attention_layernorm.weight");
+        w.gate_proj = load(p + "mlp.gate_proj.weight");
+        w.up_proj = load(p + "mlp.up_proj.weight");
+        w.down_proj = load(p + "mlp.down_proj.weight");
         layers.push_back(std::move(w));
     }
 
-    Tensor norm = file.load("model.norm.weight");
-    Tensor lm_head = checkpoint.tie_word_embeddings ? embed : file.load("lm_head.weight");
+    Tensor norm = load("model.norm.weight");
+    Tensor lm_head = checkpoint.tie_word_embeddings ? embed : load("lm_head.weight");
 
     return Model(config, std::move(embed), std::move(layers), std::move(norm), std::move(lm_head));
 }

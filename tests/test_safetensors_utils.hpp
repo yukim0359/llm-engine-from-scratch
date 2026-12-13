@@ -35,7 +35,7 @@ inline void write_u64_le(std::ostream& out, uint64_t value) {
 }
 
 inline void write_raw_safetensors_at(const fs::path& path, const std::string& header,
-                                    const std::vector<char>& data = {}) {
+                                     const std::vector<char>& data = {}) {
     std::ofstream out(path, std::ios::binary);
     write_u64_le(out, header.size());
     out.write(header.data(), static_cast<std::streamsize>(header.size()));

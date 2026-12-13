@@ -8,3 +8,6 @@ compile_commands.json
 docs/build.local.md
 docs/test.local.md
 docs/clang.local.md
+models/
+.venv/
+logits.bin

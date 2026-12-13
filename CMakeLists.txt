@@ -59,6 +59,9 @@ target_link_libraries(engine PUBLIC
   nlohmann_json::nlohmann_json
 )
 
+add_executable(forward examples/forward.cpp)
+target_link_libraries(forward PRIVATE engine)
+
 include(CTest)
 if(BUILD_TESTING)
   add_subdirectory(tests)

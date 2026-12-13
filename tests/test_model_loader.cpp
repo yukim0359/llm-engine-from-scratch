@@ -18,8 +18,8 @@
 namespace {
 
 namespace fs = std::filesystem;
-using test_st::HostTensor;
 using test_st::host_tensor_from_cuda;
+using test_st::HostTensor;
 using test_st::write_safetensors_at;
 
 nlohmann::json config_to_json(const ModelConfig& c, bool tie_word_embeddings) {
@@ -69,7 +69,8 @@ std::vector<HostTensor> weights_to_host_tensors(const ModelConfig& c, const Mode
             host_tensor_from_cuda<float>(p + "self_attn.o_proj.weight", layer.o_proj));
         tensors.push_back(host_tensor_from_cuda<float>(p + "post_attention_layernorm.weight",
                                                        layer.post_attention_layernorm));
-        tensors.push_back(host_tensor_from_cuda<float>(p + "mlp.gate_proj.weight", layer.gate_proj));
+        tensors.push_back(
+            host_tensor_from_cuda<float>(p + "mlp.gate_proj.weight", layer.gate_proj));
         tensors.push_back(host_tensor_from_cuda<float>(p + "mlp.up_proj.weight", layer.up_proj));
         tensors.push_back(
             host_tensor_from_cuda<float>(p + "mlp.down_proj.weight", layer.down_proj));

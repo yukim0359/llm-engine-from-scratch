@@ -1,7 +1,9 @@
 #pragma once
 
 #include <filesystem>
+#include <optional>
 
 #include "model.hpp"
+#include "types.hpp"
 
-Model load_model(const std::filesystem::path& dir);
+Model load_model(const std::filesystem::path& dir, std::optional<DType> dtype = std::nullopt);

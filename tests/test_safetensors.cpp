@@ -46,8 +46,7 @@ TEST(SafetensorsTest, LoadFP16) {
     for (int i = 0; i < 8; ++i) {
         values[i] = from_f32<__half>(static_cast<float>(i));
     }
-    const auto path =
-        write_safetensors("st_f16.safetensors", {make_host_tensor("b", {8}, values)});
+    const auto path = write_safetensors("st_f16.safetensors", {make_host_tensor("b", {8}, values)});
 
     Tensor t = SafetensorsFile(path).load("b");
     EXPECT_EQ(t.shape(), (std::vector<int64_t>{8}));
@@ -89,8 +88,8 @@ TEST(SafetensorsTest, MultipleTensors) {
 }
 
 TEST(SafetensorsTest, MissingTensor) {
-    const auto path = write_safetensors(
-        "st_missing.safetensors", {make_host_tensor("a", {2}, std::vector<float>{1.f, 2.f})});
+    const auto path = write_safetensors("st_missing.safetensors",
+                                        {make_host_tensor("a", {2}, std::vector<float>{1.f, 2.f})});
     SafetensorsFile file(path);
     EXPECT_FALSE(file.contains("nope"));
     EXPECT_THROW(file.load("nope"), std::out_of_range);
@@ -118,8 +117,7 @@ TEST(SafetensorsTest, InvalidHeader) {
 TEST(SafetensorsTest, InvalidOffset) {
     const auto path = write_raw_safetensors(
         "st_bad_offset.safetensors",
-        nlohmann::json{{"a", {{"dtype", "F32"}, {"shape", {2}}, {"data_offsets", {0, 8}}}}}
-            .dump(),
+        nlohmann::json{{"a", {{"dtype", "F32"}, {"shape", {2}}, {"data_offsets", {0, 8}}}}}.dump(),
         std::vector<char>(sizeof(float), 0));  // only 4 bytes, offsets claim 8
     EXPECT_THROW({ SafetensorsFile file(path); }, std::invalid_argument);
     fs::remove(path);
@@ -138,18 +136,17 @@ TEST(SafetensorsTest, SizeMismatch) {
 TEST(SafetensorsTest, NonIntegerShape) {
     const auto path = write_raw_safetensors(
         "st_non_int_shape.safetensors",
-        R"({"a":{"dtype":"F32","shape":[2.5,4],"data_offsets":[0,32]}})",
-        std::vector<char>(32, 0));
+        R"({"a":{"dtype":"F32","shape":[2.5,4],"data_offsets":[0,32]}})", std::vector<char>(32, 0));
     EXPECT_THROW({ SafetensorsFile file(path); }, std::invalid_argument);
     fs::remove(path);
 }
 
 TEST(SafetensorsTest, DuplicateKey) {
-    const auto path = write_raw_safetensors(
-        "st_dup_key.safetensors",
-        R"({"a":{"dtype":"F32","shape":[1],"data_offsets":[0,4]},)"
-        R"("a":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}})",
-        std::vector<char>(4, 0));
+    const auto path =
+        write_raw_safetensors("st_dup_key.safetensors",
+                              R"({"a":{"dtype":"F32","shape":[1],"data_offsets":[0,4]},)"
+                              R"("a":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}})",
+                              std::vector<char>(4, 0));
     EXPECT_THROW({ SafetensorsFile file(path); }, std::invalid_argument);
     fs::remove(path);
 }
@@ -158,8 +155,7 @@ TEST(SafetensorsTest, TrailingData) {
     std::vector<char> data(8, 0);  // 4 bytes tensor + 4 bytes trailing
     const auto path = write_raw_safetensors(
         "st_trailing.safetensors",
-        nlohmann::json{{"a", {{"dtype", "F32"}, {"shape", {1}}, {"data_offsets", {0, 4}}}}}
-            .dump(),
+        nlohmann::json{{"a", {{"dtype", "F32"}, {"shape", {1}}, {"data_offsets", {0, 4}}}}}.dump(),
         data);
     EXPECT_THROW({ SafetensorsFile file(path); }, std::invalid_argument);
     fs::remove(path);
