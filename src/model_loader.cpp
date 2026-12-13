@@ -28,14 +28,14 @@ Model load_model(const std::filesystem::path& dir, std::optional<DType> dtype) {
 
         TransformerBlockWeights w;
         w.input_layernorm = load(p + "input_layernorm.weight");
-        w.q_proj = load(p + "self_attn.q_proj.weight");
-        w.k_proj = load(p + "self_attn.k_proj.weight");
-        w.v_proj = load(p + "self_attn.v_proj.weight");
-        w.o_proj = load(p + "self_attn.o_proj.weight");
+        w.attention.q_proj = load(p + "self_attn.q_proj.weight");
+        w.attention.k_proj = load(p + "self_attn.k_proj.weight");
+        w.attention.v_proj = load(p + "self_attn.v_proj.weight");
+        w.attention.o_proj = load(p + "self_attn.o_proj.weight");
         w.post_attention_layernorm = load(p + "post_attention_layernorm.weight");
-        w.gate_proj = load(p + "mlp.gate_proj.weight");
-        w.up_proj = load(p + "mlp.up_proj.weight");
-        w.down_proj = load(p + "mlp.down_proj.weight");
+        w.mlp.gate_proj = load(p + "mlp.gate_proj.weight");
+        w.mlp.up_proj = load(p + "mlp.up_proj.weight");
+        w.mlp.down_proj = load(p + "mlp.down_proj.weight");
         layers.push_back(std::move(w));
     }
 

@@ -63,20 +63,21 @@ std::vector<HostTensor> weights_to_host_tensors(const ModelConfig& c, const Mode
         tensors.push_back(
             host_tensor_from_cuda<float>(p + "input_layernorm.weight", layer.input_layernorm));
         tensors.push_back(
-            host_tensor_from_cuda<float>(p + "self_attn.q_proj.weight", layer.q_proj));
+            host_tensor_from_cuda<float>(p + "self_attn.q_proj.weight", layer.attention.q_proj));
         tensors.push_back(
-            host_tensor_from_cuda<float>(p + "self_attn.k_proj.weight", layer.k_proj));
+            host_tensor_from_cuda<float>(p + "self_attn.k_proj.weight", layer.attention.k_proj));
         tensors.push_back(
-            host_tensor_from_cuda<float>(p + "self_attn.v_proj.weight", layer.v_proj));
+            host_tensor_from_cuda<float>(p + "self_attn.v_proj.weight", layer.attention.v_proj));
         tensors.push_back(
-            host_tensor_from_cuda<float>(p + "self_attn.o_proj.weight", layer.o_proj));
+            host_tensor_from_cuda<float>(p + "self_attn.o_proj.weight", layer.attention.o_proj));
         tensors.push_back(host_tensor_from_cuda<float>(p + "post_attention_layernorm.weight",
                                                        layer.post_attention_layernorm));
         tensors.push_back(
-            host_tensor_from_cuda<float>(p + "mlp.gate_proj.weight", layer.gate_proj));
-        tensors.push_back(host_tensor_from_cuda<float>(p + "mlp.up_proj.weight", layer.up_proj));
+            host_tensor_from_cuda<float>(p + "mlp.gate_proj.weight", layer.mlp.gate_proj));
         tensors.push_back(
-            host_tensor_from_cuda<float>(p + "mlp.down_proj.weight", layer.down_proj));
+            host_tensor_from_cuda<float>(p + "mlp.up_proj.weight", layer.mlp.up_proj));
+        tensors.push_back(
+            host_tensor_from_cuda<float>(p + "mlp.down_proj.weight", layer.mlp.down_proj));
     }
 
     tensors.push_back(host_tensor_from_cuda<float>("model.norm.weight", w.norm));

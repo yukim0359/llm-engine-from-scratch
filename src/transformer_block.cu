@@ -1,13 +1,42 @@
 #include <stdexcept>
 
 #include "model.hpp"
-#include "model_checks.hpp"
 #include "op_checks.hpp"
 #include "ops.hpp"
 
+namespace {
+
+Tensor self_attention(const Tensor& x, const Tensor& position_ids, const AttentionWeights& w,
+                      const ModelConfig& config) {
+    const int64_t B = x.size(0);
+    const int64_t S = x.size(1);
+    const int64_t C = x.size(2);
+    const int64_t Hq = config.num_attention_heads;
+    const int64_t Hkv = config.num_key_value_heads;
+    const int64_t D = config.head_dim;
+
+    auto q = linear(x, w.q_proj).view({B, S, Hq, D});
+    auto k = linear(x, w.k_proj).view({B, S, Hkv, D});
+    auto v = linear(x, w.v_proj).view({B, S, Hkv, D});
+
+    q = rope(q, position_ids, config.rope_theta);
+    k = rope(k, position_ids, config.rope_theta);
+
+    auto a = attention(q, k, v, /*causal=*/true);
+    a = a.view({B, S, C});
+    return linear(a, w.o_proj);
+}
+
+Tensor mlp(const Tensor& x, const MLPWeights& w) {
+    auto gate = silu(linear(x, w.gate_proj));
+    auto up = linear(x, w.up_proj);
+    return linear(mul(gate, up), w.down_proj);
+}
+
+}  // namespace
+
 Tensor transformer_block(const Tensor& x, const Tensor& position_ids,
                          const TransformerBlockWeights& w, const ModelConfig& config) {
-    validate_config(config);
     require_cuda_contiguous_floating(x, "x");
     require_cuda_contiguous(position_ids, "position_ids");
 
@@ -24,9 +53,6 @@ Tensor transformer_block(const Tensor& x, const Tensor& position_ids,
     const int64_t B = x.size(0);
     const int64_t S = x.size(1);
     const int64_t C = x.size(2);
-    const int64_t Hq = config.num_attention_heads;
-    const int64_t Hkv = config.num_key_value_heads;
-    const int64_t D = config.head_dim;
 
     if (C != config.hidden_size) {
         throw std::invalid_argument("x hidden size does not match config");
@@ -36,34 +62,15 @@ Tensor transformer_block(const Tensor& x, const Tensor& position_ids,
     }
 
     const DType dtype = x.dtype();
-    validate_block_weights(w, config, dtype);
 
     // Empty sequence: attention rejects Sk==0; nothing to compute.
     if (S == 0) {
         return Tensor(x.shape(), dtype, Device::Cuda);
     }
 
-    // Attention block (Pre-Norm).
     auto h = rmsnorm(x, w.input_layernorm, config.rms_norm_eps);
+    auto r = add(x, self_attention(h, position_ids, w.attention, config));
 
-    auto q = linear(h, w.q_proj).view({B, S, Hq, D});
-    auto k = linear(h, w.k_proj).view({B, S, Hkv, D});
-    auto v = linear(h, w.v_proj).view({B, S, Hkv, D});
-
-    q = rope(q, position_ids, config.rope_theta);
-    k = rope(k, position_ids, config.rope_theta);
-
-    auto a = attention(q, k, v, /*causal=*/true);
-    a = a.view({B, S, C});
-    a = linear(a, w.o_proj);
-
-    auto residual = add(x, a);
-
-    // SwiGLU MLP (Pre-Norm).
-    h = rmsnorm(residual, w.post_attention_layernorm, config.rms_norm_eps);
-    auto gate = silu(linear(h, w.gate_proj));
-    auto up = linear(h, w.up_proj);
-    auto mlp = linear(mul(gate, up), w.down_proj);
-
-    return add(residual, mlp);
+    h = rmsnorm(r, w.post_attention_layernorm, config.rms_norm_eps);
+    return add(r, mlp(h, w.mlp));
 }

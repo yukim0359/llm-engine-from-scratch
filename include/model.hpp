@@ -22,23 +22,30 @@ struct ModelConfig {
     int64_t max_position_embeddings = 0;
 };
 
-struct TransformerBlockWeights {
-    Tensor input_layernorm;
-
+struct AttentionWeights {
     Tensor q_proj;
     Tensor k_proj;
     Tensor v_proj;
     Tensor o_proj;
+};
 
-    Tensor post_attention_layernorm;
-
+struct MLPWeights {
     Tensor gate_proj;
     Tensor up_proj;
     Tensor down_proj;
 };
 
+struct TransformerBlockWeights {
+    Tensor input_layernorm;
+    AttentionWeights attention;
+
+    Tensor post_attention_layernorm;
+    MLPWeights mlp;
+};
+
 // Pre-Norm Llama-style block: Attention + residual, then SwiGLU MLP + residual.
 // x[B,S,C], position_ids[B,S] -> [B,S,C]. No KV cache (full sequence each call).
+// Requires pre-validated model config and block weights.
 Tensor transformer_block(const Tensor& x, const Tensor& position_ids,
                          const TransformerBlockWeights& w, const ModelConfig& config);
 
