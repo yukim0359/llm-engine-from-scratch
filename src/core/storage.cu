@@ -2,6 +2,7 @@
 #include <new>
 
 #include "llm/core/cuda_check.hpp"
+#include "llm/core/cuda_context.hpp"
 #include "llm/core/profiler.hpp"
 #include "llm/core/storage.hpp"
 
@@ -15,7 +16,8 @@ Storage::Storage(size_t nbytes, Device device) : nbytes_(nbytes), device_(device
     }
 
     if (device_ == Device::Cuda) {
-        check_cuda(cudaMalloc(&data_, nbytes_), "cudaMalloc");
+        check_cuda(cudaMallocAsync(&data_, nbytes_, get_cuda_context().stream()),
+                   "cudaMallocAsync");
     } else {
         data_ = std::malloc(nbytes_);
         if (data_ == nullptr) {
@@ -32,7 +34,7 @@ Storage::~Storage() {
     }
 
     if (device_ == Device::Cuda) {
-        cudaFree(data_);
+        cudaFreeAsync(data_, get_cuda_context().stream());
     } else {
         std::free(data_);
     }

@@ -1,4 +1,6 @@
+#include <cstdint>
 #include <functional>
+#include <limits>
 #include <stdexcept>
 
 #include "llm/core/cuda_check.hpp"
@@ -44,6 +46,16 @@ void CudaContext::release() noexcept {
 
 CudaContext::CudaContext() {
     try {
+        int device = 0;
+        check_cuda(cudaGetDevice(&device), "cudaGetDevice");
+
+        cudaMemPool_t pool = nullptr;
+        check_cuda(cudaDeviceGetDefaultMemPool(&pool, device), "cudaDeviceGetDefaultMemPool");
+
+        uint64_t threshold = std::numeric_limits<uint64_t>::max();
+        check_cuda(cudaMemPoolSetAttribute(pool, cudaMemPoolAttrReleaseThreshold, &threshold),
+                   "cudaMemPoolSetAttribute");
+
         check_cuda(cudaStreamCreate(&stream_), "cudaStreamCreate");
         check_cublas(cublasCreate(&cublas_), "cublasCreate");
         check_cublas(cublasSetStream(cublas_, stream_), "cublasSetStream");
