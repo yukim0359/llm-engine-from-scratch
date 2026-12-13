@@ -18,6 +18,16 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 find_package(CUDAToolkit REQUIRED)
 
+include(FetchContent)
+FetchContent_Declare(
+  json
+  GIT_REPOSITORY https://github.com/nlohmann/json.git
+  GIT_TAG v3.11.3
+  GIT_SHALLOW TRUE
+)
+set(JSON_BuildTests OFF CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(json)
+
 add_library(engine
   src/types.cu
   src/cuda_context.cu
@@ -36,6 +46,9 @@ add_library(engine
   src/ops/attention.cu
   src/transformer_block.cu
   src/model.cu
+  src/config_loader.cpp
+  src/safetensors.cpp
+  src/model_loader.cpp
 )
 
 target_include_directories(engine PUBLIC include)
@@ -43,6 +56,7 @@ target_link_libraries(engine PUBLIC
   CUDA::cudart
   CUDA::cublas
   CUDA::cublasLt
+  nlohmann_json::nlohmann_json
 )
 
 include(CTest)

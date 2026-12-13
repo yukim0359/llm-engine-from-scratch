@@ -1,0 +1,101 @@
+#include <gtest/gtest.h>
+
+#include <filesystem>
+#include <fstream>
+#include <nlohmann/json.hpp>
+#include <stdexcept>
+#include <string>
+
+#include "config_loader.hpp"
+
+namespace {
+
+namespace fs = std::filesystem;
+
+fs::path write_config(const std::string& name, const nlohmann::json& j) {
+    const fs::path path = fs::temp_directory_path() / name;
+    std::ofstream out(path);
+    out << j.dump(2);
+    return path;
+}
+
+nlohmann::json valid_tinyllama_config() {
+    return {
+        {"model_type", "llama"},        {"hidden_act", "silu"},      {"vocab_size", 32000},
+        {"hidden_size", 2048},          {"intermediate_size", 5632}, {"num_hidden_layers", 22},
+        {"num_attention_heads", 32},    {"num_key_value_heads", 4},  {"rms_norm_eps", 1e-5},
+        {"rope_theta", 10000.0},        {"attention_bias", false},   {"mlp_bias", false},
+        {"tie_word_embeddings", false},
+    };
+}
+
+}  // namespace
+
+TEST(ConfigLoaderTest, LoadTinyLlamaLike) {
+    const auto path = write_config("cfg_ok.json", valid_tinyllama_config());
+    const CheckpointConfig ckpt = load_config(path);
+
+    EXPECT_EQ(ckpt.model.vocab_size, 32000);
+    EXPECT_EQ(ckpt.model.hidden_size, 2048);
+    EXPECT_EQ(ckpt.model.intermediate_size, 5632);
+    EXPECT_EQ(ckpt.model.num_hidden_layers, 22);
+    EXPECT_EQ(ckpt.model.num_attention_heads, 32);
+    EXPECT_EQ(ckpt.model.num_key_value_heads, 4);
+    EXPECT_EQ(ckpt.model.head_dim, 64);
+    EXPECT_FLOAT_EQ(ckpt.model.rms_norm_eps, 1e-5f);
+    EXPECT_FLOAT_EQ(ckpt.model.rope_theta, 10000.f);
+    EXPECT_FALSE(ckpt.tie_word_embeddings);
+    fs::remove(path);
+}
+
+TEST(ConfigLoaderTest, InvalidConfig) {
+    {
+        auto j = valid_tinyllama_config();
+        j["model_type"] = "mistral";
+        const auto path = write_config("cfg_bad_type.json", j);
+        EXPECT_THROW(load_config(path), std::invalid_argument);
+        fs::remove(path);
+    }
+    {
+        auto j = valid_tinyllama_config();
+        j["hidden_act"] = "gelu";
+        const auto path = write_config("cfg_bad_act.json", j);
+        EXPECT_THROW(load_config(path), std::invalid_argument);
+        fs::remove(path);
+    }
+    {
+        auto j = valid_tinyllama_config();
+        j["attention_bias"] = true;
+        const auto path = write_config("cfg_attn_bias.json", j);
+        EXPECT_THROW(load_config(path), std::invalid_argument);
+        fs::remove(path);
+    }
+    {
+        auto j = valid_tinyllama_config();
+        j["rope_scaling"] = {{"type", "linear"}, {"factor", 2.0}};
+        const auto path = write_config("cfg_rope_scaling.json", j);
+        EXPECT_THROW(load_config(path), std::invalid_argument);
+        fs::remove(path);
+    }
+    {
+        auto j = valid_tinyllama_config();
+        j["rope_parameters"] = {{"type", "default"}};
+        const auto path = write_config("cfg_rope_params.json", j);
+        EXPECT_THROW(load_config(path), std::invalid_argument);
+        fs::remove(path);
+    }
+    {
+        auto j = valid_tinyllama_config();
+        j["hidden_size"] = 2048.5;
+        const auto path = write_config("cfg_non_int.json", j);
+        EXPECT_THROW(load_config(path), std::invalid_argument);
+        fs::remove(path);
+    }
+    {
+        auto j = valid_tinyllama_config();
+        j["head_dim"] = 64.5;
+        const auto path = write_config("cfg_non_int_head_dim.json", j);
+        EXPECT_THROW(load_config(path), std::invalid_argument);
+        fs::remove(path);
+    }
+}

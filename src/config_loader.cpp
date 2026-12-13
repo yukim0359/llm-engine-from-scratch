@@ -1,0 +1,64 @@
+#include "config_loader.hpp"
+
+#include <fstream>
+#include <nlohmann/json.hpp>
+#include <stdexcept>
+#include <string>
+
+#include "json_utils.hpp"
+#include "model_checks.hpp"
+
+CheckpointConfig load_config(const std::filesystem::path& path) {
+    std::ifstream file(path);
+    if (!file) {
+        throw std::runtime_error("failed to open config: " + path.string());
+    }
+
+    nlohmann::json j;
+    file >> j;
+
+    if (j.value("model_type", std::string{}) != "llama") {
+        throw std::invalid_argument("unsupported model_type (expected llama)");
+    }
+    if (j.value("hidden_act", std::string{}) != "silu") {
+        throw std::invalid_argument("unsupported hidden_act (expected silu)");
+    }
+    if (j.value("attention_bias", false)) {
+        throw std::invalid_argument("attention_bias is not supported");
+    }
+    if (j.value("mlp_bias", false)) {
+        throw std::invalid_argument("mlp_bias is not supported");
+    }
+    if (j.contains("rope_scaling") && !j["rope_scaling"].is_null()) {
+        throw std::invalid_argument("rope_scaling is not supported");
+    }
+    if (j.contains("rope_parameters") && !j["rope_parameters"].is_null()) {
+        throw std::invalid_argument("rope_parameters is not supported");
+    }
+
+    ModelConfig c;
+    c.vocab_size = parse_nonnegative_int64(j.at("vocab_size"));
+    c.hidden_size = parse_nonnegative_int64(j.at("hidden_size"));
+    c.intermediate_size = parse_nonnegative_int64(j.at("intermediate_size"));
+    c.num_hidden_layers = parse_nonnegative_int64(j.at("num_hidden_layers"));
+    c.num_attention_heads = parse_nonnegative_int64(j.at("num_attention_heads"));
+    c.num_key_value_heads = j.contains("num_key_value_heads")
+                                ? parse_nonnegative_int64(j.at("num_key_value_heads"))
+                                : c.num_attention_heads;
+
+    if (c.num_attention_heads <= 0) {
+        throw std::invalid_argument("invalid head count");
+    }
+    if (c.hidden_size % c.num_attention_heads != 0) {
+        throw std::invalid_argument("hidden_size must be divisible by num_attention_heads");
+    }
+
+    c.head_dim = j.contains("head_dim") ? parse_nonnegative_int64(j.at("head_dim"))
+                                        : c.hidden_size / c.num_attention_heads;
+    c.rms_norm_eps = j.at("rms_norm_eps").get<float>();
+    c.rope_theta = j.value("rope_theta", 10000.f);
+
+    validate_config(c);
+
+    return CheckpointConfig{c, j.value("tie_word_embeddings", false)};
+}

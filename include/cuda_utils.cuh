@@ -1,10 +1,10 @@
 #pragma once
 
-#include <algorithm>
-#include <cstddef>
-
 #include <cuda_runtime.h>
 #include <math_constants.h>
+
+#include <algorithm>
+#include <cstddef>
 
 inline int elementwise_grid_size(size_t n, int block_size = 256) {
     if (n == 0) {

@@ -20,6 +20,9 @@ add_executable(engine_tests
   test_matmul.cpp
   test_attention.cpp
   test_model.cpp
+  test_safetensors.cpp
+  test_config_loader.cpp
+  test_model_loader.cpp
 )
 
 target_link_libraries(engine_tests PRIVATE
