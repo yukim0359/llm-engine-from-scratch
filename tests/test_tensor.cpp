@@ -400,3 +400,240 @@ TEST(TensorTest, ReshapeNonContiguous) {
     EXPECT_NE(y.data(), x.data());
     EXPECT_EQ(y.to_host<float>(), (std::vector<float>{0, 3, 1, 4, 2, 5}));
 }
+
+TEST(TensorTest, NarrowContiguous) {
+    auto x = Tensor::from_host({8}, std::vector<float>{0, 1, 2, 3, 4, 5, 6, 7}, Device::Cpu);
+    auto y = x.narrow(0, 3, 4);
+
+    EXPECT_EQ(y.shape(), (std::vector<int64_t>{4}));
+    EXPECT_EQ(y.strides(), x.strides());
+    EXPECT_TRUE(y.is_contiguous());
+    EXPECT_EQ(y.to_host<float>(), (std::vector<float>{3, 4, 5, 6}));
+    EXPECT_EQ(static_cast<const char*>(y.data()),
+              static_cast<const char*>(x.data()) + 3 * sizeof(float));
+}
+
+TEST(TensorTest, NarrowContiguousCuda) {
+    auto x = Tensor::from_host({8}, std::vector<float>{0, 1, 2, 3, 4, 5, 6, 7}, Device::Cuda);
+    auto y = x.narrow(0, 3, 4);
+
+    EXPECT_EQ(y.device(), Device::Cuda);
+    EXPECT_TRUE(y.is_contiguous());
+    EXPECT_EQ(y.to_host<float>(), (std::vector<float>{3, 4, 5, 6}));
+}
+
+TEST(TensorTest, NarrowNonContiguous) {
+    auto x = Tensor::from_host({4, 6}, std::vector<float>(24), Device::Cpu);
+    for (int i = 0; i < 24; ++i) {
+        x.data<float>()[static_cast<size_t>(i)] = static_cast<float>(i);
+    }
+    auto y = x.narrow(1, 1, 3);
+
+    EXPECT_EQ(y.shape(), (std::vector<int64_t>{4, 3}));
+    EXPECT_EQ(y.strides(), (std::vector<size_t>{6, 1}));
+    EXPECT_FALSE(y.is_contiguous());
+    EXPECT_EQ(y.to_host<float>(), (std::vector<float>{1, 2, 3, 7, 8, 9, 13, 14, 15, 19, 20, 21}));
+    EXPECT_EQ(static_cast<const char*>(y.data()),
+              static_cast<const char*>(x.data()) + sizeof(float));
+}
+
+TEST(TensorTest, NarrowNonContiguousCuda) {
+    std::vector<float> host(24);
+    for (int i = 0; i < 24; ++i) {
+        host[static_cast<size_t>(i)] = static_cast<float>(i);
+    }
+    auto x = Tensor::from_host({4, 6}, host, Device::Cuda);
+    auto y = x.narrow(1, 1, 3);
+
+    EXPECT_EQ(y.device(), Device::Cuda);
+    EXPECT_FALSE(y.is_contiguous());
+    EXPECT_EQ(y.to_host<float>(), (std::vector<float>{1, 2, 3, 7, 8, 9, 13, 14, 15, 19, 20, 21}));
+}
+
+TEST(TensorTest, NarrowSharedStorage) {
+    auto x = Tensor::from_host({4}, std::vector<float>{0, 1, 2, 3}, Device::Cpu);
+    auto y = x.narrow(0, 1, 2);
+
+    EXPECT_EQ(y.to_host<float>(), (std::vector<float>{1, 2}));
+    EXPECT_EQ(static_cast<const char*>(y.data()),
+              static_cast<const char*>(x.data()) + sizeof(float));
+
+    y.data<float>()[0] = 99.f;
+    EXPECT_EQ(x.data<float>()[1], 99.f);
+}
+
+TEST(TensorTest, NarrowSharedStorageCuda) {
+    auto x = Tensor::from_host({4}, std::vector<float>{0, 1, 2, 3}, Device::Cuda);
+    auto y = x.narrow(0, 1, 2);
+
+    EXPECT_EQ(y.device(), Device::Cuda);
+    EXPECT_EQ(y.to_host<float>(), (std::vector<float>{1, 2}));
+    EXPECT_EQ(static_cast<const char*>(y.data()),
+              static_cast<const char*>(x.data()) + sizeof(float));
+}
+
+TEST(TensorTest, NestedNarrow) {
+    auto x = Tensor::from_host({8}, std::vector<float>{0, 1, 2, 3, 4, 5, 6, 7}, Device::Cpu);
+    auto y = x.narrow(0, 1, 5).narrow(0, 2, 3);
+
+    EXPECT_EQ(y.shape(), (std::vector<int64_t>{3}));
+    EXPECT_EQ(y.to_host<float>(), (std::vector<float>{3, 4, 5}));
+    EXPECT_EQ(static_cast<const char*>(y.data()),
+              static_cast<const char*>(x.data()) + 3 * sizeof(float));
+}
+
+TEST(TensorTest, NestedNarrowCuda) {
+    auto x = Tensor::from_host({8}, std::vector<float>{0, 1, 2, 3, 4, 5, 6, 7}, Device::Cuda);
+    auto y = x.narrow(0, 1, 5).narrow(0, 2, 3);
+
+    EXPECT_EQ(y.device(), Device::Cuda);
+    EXPECT_EQ(y.to_host<float>(), (std::vector<float>{3, 4, 5}));
+}
+
+TEST(TensorTest, NarrowThenTranspose) {
+    auto x = Tensor::from_host({2, 4}, std::vector<float>{0, 1, 2, 3, 4, 5, 6, 7}, Device::Cpu);
+    auto y = x.narrow(1, 1, 2).transpose(0, 1);
+
+    EXPECT_EQ(y.shape(), (std::vector<int64_t>{2, 2}));
+    EXPECT_EQ(y.strides(), (std::vector<size_t>{1, 4}));
+    EXPECT_FALSE(y.is_contiguous());
+    EXPECT_EQ(y.to_host<float>(), (std::vector<float>{1, 5, 2, 6}));
+    EXPECT_EQ(static_cast<const char*>(y.data()),
+              static_cast<const char*>(x.data()) + sizeof(float));
+}
+
+TEST(TensorTest, NarrowThenTransposeCuda) {
+    auto x = Tensor::from_host({2, 4}, std::vector<float>{0, 1, 2, 3, 4, 5, 6, 7}, Device::Cuda);
+    auto y = x.narrow(1, 1, 2).transpose(0, 1);
+
+    EXPECT_EQ(y.device(), Device::Cuda);
+    EXPECT_FALSE(y.is_contiguous());
+    EXPECT_EQ(y.to_host<float>(), (std::vector<float>{1, 5, 2, 6}));
+}
+
+TEST(TensorTest, TransposeThenNarrow) {
+    auto x = Tensor::from_host({3, 4}, std::vector<float>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11},
+                               Device::Cpu);
+    auto y = x.transpose(0, 1).narrow(1, 1, 2);
+
+    EXPECT_EQ(y.shape(), (std::vector<int64_t>{4, 2}));
+    EXPECT_EQ(y.strides(), (std::vector<size_t>{1, 4}));
+    EXPECT_EQ(y.to_host<float>(), (std::vector<float>{4, 8, 5, 9, 6, 10, 7, 11}));
+}
+
+TEST(TensorTest, TransposeThenNarrowCuda) {
+    auto x = Tensor::from_host({3, 4}, std::vector<float>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11},
+                               Device::Cuda);
+    auto y = x.transpose(0, 1).narrow(1, 1, 2);
+
+    EXPECT_EQ(y.device(), Device::Cuda);
+    EXPECT_EQ(y.to_host<float>(), (std::vector<float>{4, 8, 5, 9, 6, 10, 7, 11}));
+}
+
+TEST(TensorTest, NarrowThenView) {
+    auto x = Tensor::from_host({4, 6}, std::vector<float>(24, 1.0f), Device::Cpu);
+    auto y = x.narrow(0, 1, 2);
+    auto z = y.view({12});
+
+    EXPECT_TRUE(y.is_contiguous());
+    EXPECT_EQ(z.shape(), (std::vector<int64_t>{12}));
+    EXPECT_EQ(z.data(), y.data());
+    EXPECT_EQ(z.to_host<float>(), y.to_host<float>());
+}
+
+TEST(TensorTest, NarrowThenViewCuda) {
+    auto x = Tensor::from_host({4, 6}, std::vector<float>(24, 1.0f), Device::Cuda);
+    auto y = x.narrow(0, 1, 2);
+    auto z = y.view({12});
+
+    EXPECT_EQ(z.device(), Device::Cuda);
+    EXPECT_EQ(z.data(), y.data());
+    EXPECT_EQ(z.to_host<float>(), y.to_host<float>());
+}
+
+TEST(TensorTest, NarrowThenClone) {
+    auto x = Tensor::from_host({4, 6}, std::vector<float>(24), Device::Cpu);
+    for (int i = 0; i < 24; ++i) {
+        x.data<float>()[static_cast<size_t>(i)] = static_cast<float>(i);
+    }
+    auto y = x.narrow(1, 1, 3);
+    auto z = y.clone();
+
+    EXPECT_TRUE(z.is_contiguous());
+    EXPECT_NE(z.data(), y.data());
+    EXPECT_EQ(z.to_host<float>(), y.to_host<float>());
+}
+
+TEST(TensorTest, NarrowThenCloneCuda) {
+    std::vector<float> host(24);
+    for (int i = 0; i < 24; ++i) {
+        host[static_cast<size_t>(i)] = static_cast<float>(i);
+    }
+    auto x = Tensor::from_host({4, 6}, host, Device::Cuda);
+    auto y = x.narrow(1, 1, 3);
+    auto z = y.clone();
+
+    EXPECT_EQ(z.device(), Device::Cuda);
+    EXPECT_TRUE(z.is_contiguous());
+    EXPECT_NE(z.data(), y.data());
+    EXPECT_EQ(z.to_host<float>(), y.to_host<float>());
+}
+
+TEST(TensorTest, NarrowThenCast) {
+    auto x = Tensor::from_host({6}, std::vector<float>{0, 1, 2, 3, 4, 5}, Device::Cpu);
+    auto y = x.narrow(0, 1, 3).to(DType::FP16).to(DType::FP32);
+
+    EXPECT_EQ(y.dtype(), DType::FP32);
+    EXPECT_EQ(y.to_host<float>(), (std::vector<float>{1, 2, 3}));
+}
+
+TEST(TensorTest, NarrowThenCastCuda) {
+    auto x = Tensor::from_host({6}, std::vector<float>{0, 1, 2, 3, 4, 5}, Device::Cuda);
+    auto y = x.narrow(0, 1, 3).to(DType::FP16).to(DType::FP32);
+
+    EXPECT_EQ(y.device(), Device::Cuda);
+    EXPECT_EQ(y.dtype(), DType::FP32);
+    EXPECT_EQ(y.to_host<float>(), (std::vector<float>{1, 2, 3}));
+}
+
+TEST(TensorTest, EmptyNarrow) {
+    Tensor x({4, 6}, DType::FP32, Device::Cpu);
+    auto y = x.narrow(1, 2, 0);
+
+    EXPECT_EQ(y.shape(), (std::vector<int64_t>{4, 0}));
+    EXPECT_EQ(y.numel(), 0u);
+    EXPECT_EQ(y.data(), nullptr);
+    EXPECT_TRUE(y.to_host<float>().empty());
+}
+
+TEST(TensorTest, EmptyNarrowCuda) {
+    Tensor x({4, 6}, DType::FP32, Device::Cuda);
+    auto y = x.narrow(1, 2, 0);
+
+    EXPECT_EQ(y.device(), Device::Cuda);
+    EXPECT_EQ(y.numel(), 0u);
+    EXPECT_EQ(y.data(), nullptr);
+}
+
+TEST(TensorTest, InvalidNarrowRange) {
+    Tensor x({4, 6}, DType::FP32, Device::Cpu);
+
+    EXPECT_THROW(x.narrow(-1, 0, 1), std::invalid_argument);
+    EXPECT_THROW(x.narrow(2, 0, 1), std::invalid_argument);
+    EXPECT_THROW(x.narrow(0, -1, 1), std::invalid_argument);
+    EXPECT_THROW(x.narrow(0, 0, -1), std::invalid_argument);
+    EXPECT_THROW(x.narrow(0, 5, 0), std::invalid_argument);
+    EXPECT_THROW(x.narrow(1, 2, 5), std::invalid_argument);
+    EXPECT_THROW(Tensor{}.narrow(0, 0, 0), std::invalid_argument);
+}
+
+TEST(TensorTest, InvalidNarrowRangeCuda) {
+    Tensor x({4, 6}, DType::FP32, Device::Cuda);
+
+    EXPECT_THROW(x.narrow(-1, 0, 1), std::invalid_argument);
+    EXPECT_THROW(x.narrow(2, 0, 1), std::invalid_argument);
+    EXPECT_THROW(x.narrow(0, -1, 1), std::invalid_argument);
+    EXPECT_THROW(x.narrow(0, 0, -1), std::invalid_argument);
+    EXPECT_THROW(x.narrow(0, 5, 0), std::invalid_argument);
+    EXPECT_THROW(x.narrow(1, 2, 5), std::invalid_argument);
+}

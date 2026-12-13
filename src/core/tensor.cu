@@ -180,10 +180,12 @@ Tensor::Tensor(Tensor&& other) noexcept
       shape_(std::move(other.shape_)),
       strides_(std::move(other.strides_)),
       dtype_(other.dtype_),
-      numel_(other.numel_) {
+      numel_(other.numel_),
+      storage_offset_(other.storage_offset_) {
     other.shape_.clear();
     other.strides_.clear();
     other.numel_ = 0;
+    other.storage_offset_ = 0;
 }
 
 Tensor& Tensor::operator=(Tensor&& other) noexcept {
@@ -193,9 +195,11 @@ Tensor& Tensor::operator=(Tensor&& other) noexcept {
         strides_ = std::move(other.strides_);
         dtype_ = other.dtype_;
         numel_ = other.numel_;
+        storage_offset_ = other.storage_offset_;
         other.shape_.clear();
         other.strides_.clear();
         other.numel_ = 0;
+        other.storage_offset_ = 0;
     }
     return *this;
 }
@@ -283,6 +287,32 @@ Tensor Tensor::permute(const std::vector<int>& dims) const {
     }
 
     return result;
+}
+
+Tensor Tensor::narrow(int dim, int64_t start, int64_t length) const {
+    if (!storage_) {
+        throw std::invalid_argument("undefined tensor");
+    }
+
+    if (dim < 0 || static_cast<size_t>(dim) >= shape_.size()) {
+        throw std::invalid_argument("invalid dimension");
+    }
+
+    const int64_t extent = shape_[static_cast<size_t>(dim)];
+
+    if (start < 0 || length < 0 || start > extent || length > extent - start) {
+        throw std::invalid_argument("invalid narrow range");
+    }
+
+    Tensor out = *this;
+    out.shape_[static_cast<size_t>(dim)] = length;
+    out.numel_ = compute_numel(out.shape_);
+
+    if (out.numel_ != 0) {
+        out.storage_offset_ += static_cast<size_t>(start) * strides_[static_cast<size_t>(dim)];
+    }
+
+    return out;
 }
 
 Tensor Tensor::copy_to(Device dst_device) const {

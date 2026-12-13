@@ -58,8 +58,18 @@ public:
     template <typename T>
     std::vector<T> to_host() const;
 
-    void* data() noexcept { return storage_ ? storage_->data() : nullptr; }
-    const void* data() const noexcept { return storage_ ? storage_->data() : nullptr; }
+    void* data() noexcept {
+        if (!storage_ || numel_ == 0) {
+            return nullptr;
+        }
+        return static_cast<char*>(storage_->data()) + storage_offset_ * dtype_nbytes(dtype_);
+    }
+    const void* data() const noexcept {
+        if (!storage_ || numel_ == 0) {
+            return nullptr;
+        }
+        return static_cast<const char*>(storage_->data()) + storage_offset_ * dtype_nbytes(dtype_);
+    }
 
     template <typename T>
     T* data();
@@ -83,6 +93,7 @@ public:
     Tensor reshape(std::vector<int64_t> shape) const;
     Tensor transpose(int dim0, int dim1) const;
     Tensor permute(const std::vector<int>& dims) const;
+    Tensor narrow(int dim, int64_t start, int64_t length) const;
     Tensor to(Device device) const;
     Tensor to(DType dtype) const;
     Tensor to(Device device, DType dtype) const;
@@ -99,6 +110,7 @@ private:
     std::vector<size_t> strides_;
     DType dtype_ = DType::FP32;
     size_t numel_ = 0;
+    size_t storage_offset_ = 0;
 };
 
 template <typename T>
