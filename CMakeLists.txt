@@ -28,6 +28,17 @@ FetchContent_Declare(
 set(JSON_BuildTests OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(json)
 
+FetchContent_Declare(
+  sentencepiece
+  GIT_REPOSITORY https://github.com/google/sentencepiece.git
+  GIT_TAG v0.2.1
+  GIT_SHALLOW TRUE
+)
+set(SPM_ENABLE_SHARED OFF CACHE BOOL "" FORCE)
+set(SPM_BUILD_TEST OFF CACHE BOOL "" FORCE)
+set(SPM_ENABLE_TCMALLOC OFF CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(sentencepiece)
+
 add_library(engine
   src/types.cu
   src/cuda_context.cu
@@ -49,14 +60,19 @@ add_library(engine
   src/config_loader.cpp
   src/safetensors.cpp
   src/model_loader.cpp
+  src/tokenizer.cpp
 )
 
-target_include_directories(engine PUBLIC include)
+target_include_directories(engine PUBLIC
+  include
+  ${sentencepiece_SOURCE_DIR}/src
+)
 target_link_libraries(engine PUBLIC
   CUDA::cudart
   CUDA::cublas
   CUDA::cublasLt
   nlohmann_json::nlohmann_json
+  sentencepiece-static
 )
 
 add_executable(forward examples/forward.cpp)

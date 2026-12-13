@@ -23,11 +23,16 @@ add_executable(engine_tests
   test_safetensors.cpp
   test_config_loader.cpp
   test_model_loader.cpp
+  test_tokenizer.cpp
 )
 
 target_link_libraries(engine_tests PRIVATE
   engine
   GTest::gtest_main
+)
+
+target_compile_definitions(engine_tests PRIVATE
+  TOKENIZER_MODEL_PATH="${CMAKE_SOURCE_DIR}/models/tinyllama/tokenizer.model"
 )
 
 add_test(NAME engine_tests COMMAND engine_tests)
