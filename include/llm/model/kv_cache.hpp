@@ -17,7 +17,7 @@ struct LayerKVCache {
 
 class KVCache {
 public:
-    KVCache(const ModelConfig& config, DType dtype);
+    KVCache(const ModelConfig& config, DType dtype, int64_t capacity);
 
     KVCache(const KVCache&) = delete;
     KVCache& operator=(const KVCache&) = delete;

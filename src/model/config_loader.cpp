@@ -1,5 +1,6 @@
 #include "llm/model/config_loader.hpp"
 
+#include <algorithm>
 #include <fstream>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
@@ -19,9 +20,29 @@ CheckpointConfig load_config(const std::filesystem::path& path) {
     nlohmann::json j;
     file >> j;
 
-    if (j.value("model_type", std::string{}) != "llama") {
-        throw std::invalid_argument("unsupported model_type (expected llama)");
+    const auto model_type = j.at("model_type").get<std::string>();
+    if (model_type != "llama" && model_type != "mistral") {
+        throw std::invalid_argument("unsupported model type: " + model_type);
     }
+
+    const std::string expected_architecture =
+        model_type == "llama" ? "LlamaForCausalLM" : "MistralForCausalLM";
+    if (j.contains("architectures")) {
+        const auto& architectures = j.at("architectures");
+        if (!architectures.is_array() || std::find(architectures.begin(), architectures.end(),
+                                                   expected_architecture) == architectures.end()) {
+            throw std::invalid_argument("unsupported architecture (expected " +
+                                        expected_architecture + ")");
+        }
+    }
+
+    if (model_type == "mistral" && !j.contains("sliding_window")) {
+        throw std::invalid_argument("Mistral requires explicit sliding_window");
+    }
+    if (j.contains("sliding_window") && !j.at("sliding_window").is_null()) {
+        throw std::invalid_argument("sliding window attention is not supported");
+    }
+
     if (j.value("hidden_act", std::string{}) != "silu") {
         throw std::invalid_argument("unsupported hidden_act (expected silu)");
     }

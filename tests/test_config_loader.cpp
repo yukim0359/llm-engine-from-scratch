@@ -42,6 +42,32 @@ nlohmann::json valid_tinyllama_config() {
     };
 }
 
+nlohmann::json valid_mistral_config() {
+    return {
+        {"architectures", {"MistralForCausalLM"}},
+        {"attention_dropout", 0.0},
+        {"bos_token_id", 1},
+        {"eos_token_id", 2},
+        {"hidden_act", "silu"},
+        {"hidden_size", 4096},
+        {"initializer_range", 0.02},
+        {"intermediate_size", 14336},
+        {"max_position_embeddings", 32768},
+        {"model_type", "mistral"},
+        {"num_attention_heads", 32},
+        {"num_hidden_layers", 32},
+        {"num_key_value_heads", 8},
+        {"rms_norm_eps", 1e-5},
+        {"rope_theta", 1000000.0},
+        {"sliding_window", nullptr},
+        {"tie_word_embeddings", false},
+        {"torch_dtype", "bfloat16"},
+        {"transformers_version", "4.42.0.dev0"},
+        {"use_cache", true},
+        {"vocab_size", 32768},
+    };
+}
+
 }  // namespace
 
 TEST(ConfigLoaderTest, LoadTinyLlamaLike) {
@@ -64,14 +90,52 @@ TEST(ConfigLoaderTest, LoadTinyLlamaLike) {
     fs::remove(path);
 }
 
-TEST(ConfigLoaderTest, InvalidConfig) {
+TEST(ConfigLoaderTest, LoadMistralConfig) {
+    const auto path = write_config("cfg_mistral.json", valid_mistral_config());
+    const CheckpointConfig ckpt = load_config(path);
+
+    EXPECT_EQ(ckpt.model.vocab_size, 32768);
+    EXPECT_EQ(ckpt.model.hidden_size, 4096);
+    EXPECT_EQ(ckpt.model.intermediate_size, 14336);
+    EXPECT_EQ(ckpt.model.num_hidden_layers, 32);
+    EXPECT_EQ(ckpt.model.num_attention_heads, 32);
+    EXPECT_EQ(ckpt.model.num_key_value_heads, 8);
+    EXPECT_EQ(ckpt.model.head_dim, 128);
+    EXPECT_FLOAT_EQ(ckpt.model.rms_norm_eps, 1e-5f);
+    EXPECT_FLOAT_EQ(ckpt.model.rope_theta, 1000000.f);
+    EXPECT_EQ(ckpt.model.bos_token_id, 1);
+    EXPECT_EQ(ckpt.model.eos_token_id, 2);
+    EXPECT_EQ(ckpt.model.max_position_embeddings, 32768);
+    EXPECT_FALSE(ckpt.tie_word_embeddings);
+    fs::remove(path);
+}
+
+TEST(ConfigLoaderTest, UnsupportedSlidingWindow) {
     {
-        auto j = valid_tinyllama_config();
-        j["model_type"] = "mistral";
-        const auto path = write_config("cfg_bad_type.json", j);
+        auto j = valid_mistral_config();
+        j["sliding_window"] = 4096;
+        const auto path = write_config("cfg_sw_enabled.json", j);
         EXPECT_THROW(load_config(path), std::invalid_argument);
         fs::remove(path);
     }
+    {
+        auto j = valid_mistral_config();
+        j.erase("sliding_window");
+        const auto path = write_config("cfg_sw_missing.json", j);
+        EXPECT_THROW(load_config(path), std::invalid_argument);
+        fs::remove(path);
+    }
+}
+
+TEST(ConfigLoaderTest, UnsupportedModelType) {
+    auto j = valid_tinyllama_config();
+    j["model_type"] = "gpt2";
+    const auto path = write_config("cfg_bad_type.json", j);
+    EXPECT_THROW(load_config(path), std::invalid_argument);
+    fs::remove(path);
+}
+
+TEST(ConfigLoaderTest, InvalidConfig) {
     {
         auto j = valid_tinyllama_config();
         j["hidden_act"] = "gelu";

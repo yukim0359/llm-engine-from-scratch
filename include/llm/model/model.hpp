@@ -58,7 +58,7 @@ public:
 
     const ModelConfig& config() const noexcept { return config_; }
 
-    KVCache make_kv_cache() const;
+    KVCache make_kv_cache(int64_t capacity) const;
 
     // input_ids[B,S] INT32, position_ids[B,S] INT32 -> logits[B,S,vocab]
     // last_token_only: final RMSNorm/LM Head on the last position only -> [B,1,vocab]

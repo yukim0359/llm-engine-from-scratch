@@ -1,5 +1,6 @@
 #include "llm/model/kv_cache.hpp"
 
+#include <stdexcept>
 #include <vector>
 
 #include "llm/model/model.hpp"
@@ -7,10 +8,14 @@
 
 namespace llm {
 
-KVCache::KVCache(const ModelConfig& config, DType dtype) {
+KVCache::KVCache(const ModelConfig& config, DType dtype, int64_t capacity) {
     validate_config(config);
 
-    capacity_ = config.max_position_embeddings;
+    if (capacity <= 0 || capacity > config.max_position_embeddings) {
+        throw std::invalid_argument("invalid KV cache capacity");
+    }
+
+    capacity_ = capacity;
 
     const std::vector<int64_t> shape = {
         1,

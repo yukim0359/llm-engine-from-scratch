@@ -49,7 +49,7 @@ TYPED_TEST(KVCacheTest, PrefillEquivalence) {
 
     auto baseline = model.forward(ids, pos);
 
-    auto cache = model.make_kv_cache();
+    auto cache = model.make_kv_cache(cfg.max_position_embeddings);
     auto cached = model.forward(ids, pos, &cache);
 
     EXPECT_EQ(cache.length(), 4);
@@ -61,7 +61,7 @@ TYPED_TEST(KVCacheTest, DecodeEquivalence) {
     Model model = make_model<TypeParam>(cfg, /*seed=*/9);
 
     const std::vector<int32_t> tokens = {7, 11, 13, 17};
-    auto cache = model.make_kv_cache();
+    auto cache = model.make_kv_cache(cfg.max_position_embeddings);
 
     for (size_t i = 0; i < tokens.size(); ++i) {
         const int64_t past_len = cache.length();
@@ -103,7 +103,7 @@ TYPED_TEST(KVCacheTest, ChunkedPrefill) {
     auto full_pos = Tensor::from_host({1, 6}, pos_host, Device::Cuda);
     auto baseline = model.forward(full_ids, full_pos);
 
-    auto cache = model.make_kv_cache();
+    auto cache = model.make_kv_cache(cfg.max_position_embeddings);
     auto chunk0 =
         model.forward(Tensor::from_host({1, 2}, std::vector<int32_t>{1, 2}, Device::Cuda),
                       Tensor::from_host({1, 2}, std::vector<int32_t>{0, 1}, Device::Cuda), &cache);
@@ -123,7 +123,7 @@ TYPED_TEST(KVCacheTest, ChunkedPrefill) {
 TYPED_TEST(KVCacheTest, CacheLength) {
     const auto cfg = tiny_config(/*layers=*/2);
     Model model = make_model<TypeParam>(cfg, /*seed=*/15);
-    auto cache = model.make_kv_cache();
+    auto cache = model.make_kv_cache(cfg.max_position_embeddings);
 
     EXPECT_EQ(cache.length(), 0);
     EXPECT_EQ(cache.capacity(), cfg.max_position_embeddings);
@@ -141,7 +141,7 @@ TEST(KVCacheErrorTest, CacheOverflow) {
     auto cfg = tiny_config(/*layers=*/1);
     cfg.max_position_embeddings = 3;
     Model model = make_model<float>(cfg, /*seed=*/21);
-    auto cache = model.make_kv_cache();
+    auto cache = model.make_kv_cache(cfg.max_position_embeddings);
 
     model.forward(Tensor::from_host({1, 2}, std::vector<int32_t>{1, 2}, Device::Cuda),
                   Tensor::from_host({1, 2}, std::vector<int32_t>{0, 1}, Device::Cuda), &cache);
@@ -156,7 +156,7 @@ TYPED_TEST(KVCacheTest, Reset) {
     const auto cfg = tiny_config(/*layers=*/2);
     Model model = make_model<TypeParam>(cfg, /*seed=*/27);
 
-    auto cache = model.make_kv_cache();
+    auto cache = model.make_kv_cache(cfg.max_position_embeddings);
     model.forward(Tensor::from_host({1, 3}, std::vector<int32_t>{1, 2, 3}, Device::Cuda),
                   Tensor::from_host({1, 3}, std::vector<int32_t>{0, 1, 2}, Device::Cuda), &cache);
     ASSERT_EQ(cache.length(), 3);
@@ -167,7 +167,7 @@ TYPED_TEST(KVCacheTest, Reset) {
     auto ids = Tensor::from_host({1, 2}, std::vector<int32_t>{8, 9}, Device::Cuda);
     auto pos = Tensor::from_host({1, 2}, std::vector<int32_t>{0, 1}, Device::Cuda);
     auto reused = model.forward(ids, pos, &cache);
-    auto fresh_cache = model.make_kv_cache();
+    auto fresh_cache = model.make_kv_cache(cfg.max_position_embeddings);
     auto fresh = model.forward(ids, pos, &fresh_cache);
 
     EXPECT_EQ(cache.length(), 2);
@@ -192,4 +192,25 @@ TEST(KVCacheTest, GenerationEquivalence) {
 
     EXPECT_EQ(generate_greedy(model, prompt, with_cache),
               generate_greedy(model, prompt, without_cache));
+}
+
+TEST(KVCacheTest, CustomKVCacheCapacity) {
+    const auto cfg = tiny_config(/*layers=*/1);
+    Model model = make_model<float>(cfg, /*seed=*/41);
+
+    auto cache = model.make_kv_cache(8);
+    EXPECT_EQ(cache.capacity(), 8);
+
+    model.forward(Tensor::from_host({1, 3}, std::vector<int32_t>{1, 2, 3}, Device::Cuda),
+                  Tensor::from_host({1, 3}, std::vector<int32_t>{0, 1, 2}, Device::Cuda), &cache);
+    EXPECT_EQ(cache.length(), 3);
+}
+
+TEST(KVCacheErrorTest, KVCacheCapacityOverflow) {
+    const auto cfg = tiny_config(/*layers=*/1);
+    Model model = make_model<float>(cfg, /*seed=*/43);
+
+    EXPECT_THROW(model.make_kv_cache(0), std::invalid_argument);
+    EXPECT_THROW(model.make_kv_cache(-1), std::invalid_argument);
+    EXPECT_THROW(model.make_kv_cache(cfg.max_position_embeddings + 1), std::invalid_argument);
 }

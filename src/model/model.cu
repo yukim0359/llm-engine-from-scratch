@@ -36,16 +36,19 @@ Model::Model(ModelConfig config, Tensor embed_tokens, std::vector<TransformerBlo
     }
 }
 
-KVCache Model::make_kv_cache() const {
-    return KVCache(config_, embed_tokens_.dtype());
+KVCache Model::make_kv_cache(int64_t capacity) const {
+    if (capacity <= 0 || capacity > config_.max_position_embeddings) {
+        throw std::invalid_argument("invalid KV cache capacity");
+    }
+    return KVCache(config_, embed_tokens_.dtype(), capacity);
 }
 
 void Model::validate_kv_cache(const KVCache& cache) const {
     if (static_cast<int64_t>(cache.layers_.size()) != config_.num_hidden_layers) {
         throw std::invalid_argument("KV cache layer count mismatch");
     }
-    if (cache.capacity_ != config_.max_position_embeddings) {
-        throw std::invalid_argument("KV cache capacity mismatch");
+    if (cache.capacity_ <= 0 || cache.capacity_ > config_.max_position_embeddings) {
+        throw std::invalid_argument("invalid KV cache capacity");
     }
 
     const DType dtype = embed_tokens_.dtype();

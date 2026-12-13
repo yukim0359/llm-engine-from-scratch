@@ -54,14 +54,19 @@ std::vector<int32_t> generate_greedy(const Model& model, std::vector<int32_t> to
         throw std::invalid_argument("invalid sequence length");
     }
 
+    const size_t num_steps = std::min(config.max_new_tokens, max_seq_len - tokens.size());
+    if (num_steps == 0) {
+        return tokens;
+    }
+
     const int32_t eos_id = config.eos_token_id.value_or(model.config().eos_token_id);
 
     std::optional<KVCache> cache;
     if (config.use_kv_cache) {
-        cache = model.make_kv_cache();
+        cache.emplace(model.make_kv_cache(static_cast<int64_t>(tokens.size() + num_steps)));
     }
 
-    for (size_t step = 0; step < config.max_new_tokens && tokens.size() < max_seq_len; ++step) {
+    for (size_t step = 0; step < num_steps; ++step) {
         LLM_PROFILE_SCOPE(step == 0 ? "prefill" : "decode_step");
 
         Tensor ids;
