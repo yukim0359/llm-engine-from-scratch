@@ -1,0 +1,57 @@
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+#include "tensor.hpp"
+
+struct ModelConfig {
+    int64_t vocab_size = 0;
+    int64_t hidden_size = 0;
+    int64_t intermediate_size = 0;
+    int64_t num_hidden_layers = 0;
+    int64_t num_attention_heads = 0;
+    int64_t num_key_value_heads = 0;
+    int64_t head_dim = 0;
+
+    float rms_norm_eps = 1e-5f;
+    float rope_theta = 10000.f;
+};
+
+struct TransformerBlockWeights {
+    Tensor input_layernorm;
+
+    Tensor q_proj;
+    Tensor k_proj;
+    Tensor v_proj;
+    Tensor o_proj;
+
+    Tensor post_attention_layernorm;
+
+    Tensor gate_proj;
+    Tensor up_proj;
+    Tensor down_proj;
+};
+
+// Pre-Norm Llama-style block: Attention + residual, then SwiGLU MLP + residual.
+// x[B,S,C], position_ids[B,S] -> [B,S,C]. No KV cache (full sequence each call).
+Tensor transformer_block(const Tensor& x, const Tensor& position_ids,
+                         const TransformerBlockWeights& w, const ModelConfig& config);
+
+class Model {
+public:
+    Model(ModelConfig config, Tensor embed_tokens, std::vector<TransformerBlockWeights> layers,
+          Tensor norm, Tensor lm_head);
+
+    const ModelConfig& config() const noexcept { return config_; }
+
+    // input_ids[B,S] INT32, position_ids[B,S] INT32 -> logits[B,S,vocab]
+    Tensor forward(const Tensor& input_ids, const Tensor& position_ids) const;
+
+private:
+    ModelConfig config_;
+    Tensor embed_tokens_;
+    std::vector<TransformerBlockWeights> layers_;
+    Tensor norm_;
+    Tensor lm_head_;
+};

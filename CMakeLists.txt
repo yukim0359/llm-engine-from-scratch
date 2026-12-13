@@ -34,6 +34,8 @@ add_library(engine
   src/ops/matmul.cu
   src/ops/causal_mask.cu
   src/ops/attention.cu
+  src/transformer_block.cu
+  src/model.cu
 )
 
 target_include_directories(engine PUBLIC include)

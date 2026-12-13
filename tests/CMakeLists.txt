@@ -19,6 +19,7 @@ add_executable(engine_tests
   test_softmax.cpp
   test_matmul.cpp
   test_attention.cpp
+  test_model.cpp
 )
 
 target_link_libraries(engine_tests PRIVATE
