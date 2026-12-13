@@ -18,7 +18,7 @@ int32_t greedy_next_token(const Tensor& logits) {
         throw std::invalid_argument("vocab size too large");
     }
 
-    auto host = logits.to(Device::Cpu, DType::FP32);
+    auto host = logits.to(Device::Cpu, DType::FP32).contiguous();
 
     const float* begin = host.data<float>() + host.numel() - static_cast<size_t>(V);
     const float* end = begin + V;
