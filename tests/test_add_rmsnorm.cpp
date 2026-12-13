@@ -80,10 +80,19 @@ TYPED_TEST(AddRmsNormTest, Equivalence) {
 
 TYPED_TEST(AddRmsNormTest, Decode) {
     run_equivalence<TypeParam>({1, 1, 2048});
+    run_equivalence<TypeParam>({1, 1, 4096});
 }
 
 TYPED_TEST(AddRmsNormTest, Prefill) {
     run_equivalence<TypeParam>({1, 32, 2048});
+    run_equivalence<TypeParam>({1, 32, 4096});
+}
+
+TYPED_TEST(AddRmsNormTest, SpecializedHiddenSizes) {
+    run_equivalence<TypeParam>({1, 2048});
+    run_equivalence<TypeParam>({1, 4096});
+    run_equivalence<TypeParam>({4, 2048});
+    run_equivalence<TypeParam>({4, 4096});
 }
 
 TYPED_TEST(AddRmsNormTest, UnalignedHiddenSize) {

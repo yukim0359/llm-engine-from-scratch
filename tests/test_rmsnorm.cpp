@@ -81,11 +81,21 @@ TYPED_TEST(RmsNormTest, UnalignedHiddenSize) {
 }
 
 TYPED_TEST(RmsNormTest, Decode) {
+    run_case<TypeParam>({1, 2048});
     run_case<TypeParam>({1, 4096});
 }
 
 TYPED_TEST(RmsNormTest, Prefill) {
+    run_case<TypeParam>({32, 2048});
     run_case<TypeParam>({32, 4096});
+}
+
+TYPED_TEST(RmsNormTest, SpecializedHiddenSizes) {
+    // Cover register-cached template specializations.
+    run_case<TypeParam>({1, 1, 2048});
+    run_case<TypeParam>({1, 1, 4096});
+    run_case<TypeParam>({4, 2048});
+    run_case<TypeParam>({4, 4096});
 }
 
 TYPED_TEST(RmsNormTest, BatchedInput) {
