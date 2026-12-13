@@ -62,12 +62,15 @@ std::vector<HostTensor> weights_to_host_tensors(const ModelConfig& c, const Mode
         const std::string p = "model.layers." + std::to_string(i) + ".";
         tensors.push_back(
             host_tensor_from_cuda<float>(p + "input_layernorm.weight", layer.input_layernorm));
-        tensors.push_back(
-            host_tensor_from_cuda<float>(p + "self_attn.q_proj.weight", layer.attention.q_proj));
-        tensors.push_back(
-            host_tensor_from_cuda<float>(p + "self_attn.k_proj.weight", layer.attention.k_proj));
-        tensors.push_back(
-            host_tensor_from_cuda<float>(p + "self_attn.v_proj.weight", layer.attention.v_proj));
+
+        const int64_t Q = c.num_attention_heads * c.head_dim;
+        const int64_t KV = c.num_key_value_heads * c.head_dim;
+        tensors.push_back(host_tensor_from_cuda<float>(p + "self_attn.q_proj.weight",
+                                                       layer.attention.qkv_proj.narrow(0, 0, Q)));
+        tensors.push_back(host_tensor_from_cuda<float>(p + "self_attn.k_proj.weight",
+                                                       layer.attention.qkv_proj.narrow(0, Q, KV)));
+        tensors.push_back(host_tensor_from_cuda<float>(
+            p + "self_attn.v_proj.weight", layer.attention.qkv_proj.narrow(0, Q + KV, KV)));
         tensors.push_back(
             host_tensor_from_cuda<float>(p + "self_attn.o_proj.weight", layer.attention.o_proj));
         tensors.push_back(host_tensor_from_cuda<float>(p + "post_attention_layernorm.weight",

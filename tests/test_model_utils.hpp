@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "llm/model/model.hpp"
+#include "llm/model/weight_utils.hpp"
 #include "test_utils.hpp"
 
 inline ModelConfig tiny_config(int64_t layers = 1) {
@@ -43,9 +44,10 @@ TransformerBlockWeights make_block_weights(const ModelConfig& c, uint32_t seed) 
 
     TransformerBlockWeights w;
     w.input_layernorm = rand_weight<T>({C}, seed++);
-    w.attention.q_proj = rand_weight<T>({Hq * D, C}, seed++);
-    w.attention.k_proj = rand_weight<T>({Hkv * D, C}, seed++);
-    w.attention.v_proj = rand_weight<T>({Hkv * D, C}, seed++);
+    auto q = rand_weight<T>({Hq * D, C}, seed++);
+    auto k = rand_weight<T>({Hkv * D, C}, seed++);
+    auto v = rand_weight<T>({Hkv * D, C}, seed++);
+    w.attention.qkv_proj = concat_rows({q, k, v});
     w.attention.o_proj = rand_weight<T>({C, Hq * D}, seed++);
     w.post_attention_layernorm = rand_weight<T>({C}, seed++);
     w.mlp.gate_proj = rand_weight<T>({I, C}, seed++);

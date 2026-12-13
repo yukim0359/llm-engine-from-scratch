@@ -19,10 +19,13 @@ Tensor self_attention(const Tensor& x, const Tensor& position_ids, const Attenti
     const int64_t Hq = config.num_attention_heads;
     const int64_t Hkv = config.num_key_value_heads;
     const int64_t D = config.head_dim;
+    const int64_t Q = Hq * D;
+    const int64_t KV = Hkv * D;
 
-    auto q = linear(x, w.q_proj).view({B, S, Hq, D});
-    auto k = linear(x, w.k_proj).view({B, S, Hkv, D});
-    auto v = linear(x, w.v_proj).view({B, S, Hkv, D});
+    auto qkv = linear(x, w.qkv_proj);
+    auto q = qkv.narrow(2, 0, Q).contiguous().view({B, S, Hq, D});
+    auto k = qkv.narrow(2, Q, KV).contiguous().view({B, S, Hkv, D});
+    auto v = qkv.narrow(2, Q + KV, KV).contiguous().view({B, S, Hkv, D});
 
     q = rope(q, position_ids, config.rope_theta);
     k = rope(k, position_ids, config.rope_theta);

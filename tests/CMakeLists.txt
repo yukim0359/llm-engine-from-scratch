@@ -24,6 +24,7 @@ add_executable(engine_tests
   test_safetensors.cpp
   test_config_loader.cpp
   test_model_loader.cpp
+  test_weight_utils.cpp
   test_tokenizer.cpp
   test_generation.cpp
 )

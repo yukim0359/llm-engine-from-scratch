@@ -5,7 +5,9 @@
 #include <vector>
 
 #include "llm/model/config_loader.hpp"
+#include "llm/model/model_checks.hpp"
 #include "llm/model/safetensors.hpp"
+#include "llm/model/weight_utils.hpp"
 
 namespace llm {
 
@@ -21,6 +23,11 @@ Model load_model(const std::filesystem::path& dir, std::optional<DType> dtype) {
     };
 
     Tensor embed = load("model.embed_tokens.weight");
+    const DType weight_dtype = embed.dtype();
+
+    const int64_t C = config.hidden_size;
+    const int64_t Q = config.num_attention_heads * config.head_dim;
+    const int64_t KV = config.num_key_value_heads * config.head_dim;
 
     std::vector<TransformerBlockWeights> layers;
     layers.reserve(static_cast<size_t>(config.num_hidden_layers));
@@ -30,9 +37,15 @@ Model load_model(const std::filesystem::path& dir, std::optional<DType> dtype) {
 
         TransformerBlockWeights w;
         w.input_layernorm = load(p + "input_layernorm.weight");
-        w.attention.q_proj = load(p + "self_attn.q_proj.weight");
-        w.attention.k_proj = load(p + "self_attn.k_proj.weight");
-        w.attention.v_proj = load(p + "self_attn.v_proj.weight");
+
+        Tensor q = load(p + "self_attn.q_proj.weight");
+        Tensor k = load(p + "self_attn.k_proj.weight");
+        Tensor v = load(p + "self_attn.v_proj.weight");
+        require_weight(q, "q_proj", {Q, C}, weight_dtype);
+        require_weight(k, "k_proj", {KV, C}, weight_dtype);
+        require_weight(v, "v_proj", {KV, C}, weight_dtype);
+        w.attention.qkv_proj = concat_rows({q, k, v});
+
         w.attention.o_proj = load(p + "self_attn.o_proj.weight");
         w.post_attention_layernorm = load(p + "post_attention_layernorm.weight");
         w.mlp.gate_proj = load(p + "mlp.gate_proj.weight");

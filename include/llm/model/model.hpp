@@ -26,9 +26,7 @@ struct ModelConfig {
 };
 
 struct AttentionWeights {
-    Tensor q_proj;
-    Tensor k_proj;
-    Tensor v_proj;
+    Tensor qkv_proj;  // [Hq*D + 2*Hkv*D, C]
     Tensor o_proj;
 };
 

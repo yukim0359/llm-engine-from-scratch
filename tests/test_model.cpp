@@ -142,7 +142,7 @@ TEST(ModelErrorTest, HiddenSizeMismatch) {
 TEST(ModelErrorTest, BlockWeightShapeMismatch) {
     auto cfg = tiny_config(/*layers=*/1);
     auto w = make_block_weights<float>(cfg, 0);
-    w.attention.q_proj = rand_weight<float>({cfg.hidden_size, cfg.hidden_size + 1}, 99);
+    w.attention.qkv_proj = rand_weight<float>({cfg.hidden_size, cfg.hidden_size + 1}, 99);
     EXPECT_THROW(Model(cfg, rand_weight<float>({cfg.vocab_size, cfg.hidden_size}, 0),
                        std::vector<TransformerBlockWeights>{std::move(w)},
                        rand_weight<float>({cfg.hidden_size}, 1),
