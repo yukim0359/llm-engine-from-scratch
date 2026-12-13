@@ -53,6 +53,10 @@ Tensor attention(const Tensor& q, const Tensor& k, const Tensor& v, bool causal)
         throw std::invalid_argument("causal attention requires Sq <= Sk");
     }
 
+    if (B == 1 && Sq == 1 && Sk > 0 && Sk <= kFusedDecodeAttentionMaxSeqLen) {
+        return fused_decode_attention(q, k, v);
+    }
+
     const int64_t G = Hq / Hkv;
 
     Tensor qh;

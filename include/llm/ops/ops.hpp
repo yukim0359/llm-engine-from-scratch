@@ -6,6 +6,9 @@
 
 namespace llm {
 
+// Fused decode attention (attention() fast path) supports seq_len up to this value.
+inline constexpr int64_t kFusedDecodeAttentionMaxSeqLen = 8192;
+
 // y = x @ W^T (+ b). weight is [N, K] (PyTorch nn.Linear). nullptr bias skips the add.
 // FP32 / FP16 / BF16; cuBLASLt matmul with FP32 accumulate; bias fused via EPILOGUE_BIAS.
 Tensor linear(const Tensor& x, const Tensor& weight, const Tensor* bias = nullptr);
@@ -43,6 +46,10 @@ Tensor matmul(const Tensor& a, const Tensor& b, bool transpose_a = false, bool t
 void causal_mask_(Tensor& scores, int64_t query_start);
 
 // Multi-head / GQA / MQA attention. q[B,Sq,Hq,D], k/v[B,Sk,Hkv,D] -> [B,Sq,Hq,D].
+// Decode (B==1, Sq==1, Sk<=8192) uses a single fused kernel per query head.
 Tensor attention(const Tensor& q, const Tensor& k, const Tensor& v, bool causal = true);
+
+// Fused decode attention (B==1, Sq==1). KV layout [B,T,Hkv,D]; otherwise throws.
+Tensor fused_decode_attention(const Tensor& q, const Tensor& k, const Tensor& v);
 
 }  // namespace llm

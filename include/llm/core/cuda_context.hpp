@@ -39,6 +39,7 @@ public:
 
     void* workspace() const noexcept { return workspace_; }
     size_t workspace_size() const noexcept { return workspace_size_; }
+    int max_shared_memory_per_block() const noexcept { return max_shared_memory_per_block_; }
 
     // Cached under fixed compute type / layout / workspace assumptions.
     const cublasLtMatmulHeuristicResult_t& gemm_heuristic(const GemmKey& key,
@@ -56,6 +57,7 @@ private:
 
     static constexpr size_t workspace_size_ = 64ULL * 1024ULL * 1024ULL;
     void* workspace_ = nullptr;
+    int max_shared_memory_per_block_ = 0;
 
     std::unordered_map<GemmKey, cublasLtMatmulHeuristicResult_t, GemmKeyHash> gemm_cache_;
 };

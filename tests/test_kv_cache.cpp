@@ -15,7 +15,7 @@
 namespace {
 
 template <typename T>
-void expect_logits_near(const Tensor& actual, const Tensor& expected) {
+void expect_logits_near(const Tensor& actual, const Tensor& expected, Tolerance tol) {
     ASSERT_EQ(actual.shape(), expected.shape());
     ASSERT_EQ(actual.dtype(), expected.dtype());
 
@@ -23,10 +23,29 @@ void expect_logits_near(const Tensor& actual, const Tensor& expected) {
     const auto e = expected.template to_host<T>();
     ASSERT_EQ(a.size(), e.size());
 
-    const auto [atol, rtol] = tolerances(DTypeTraits<T>::value);
     for (size_t i = 0; i < a.size(); ++i) {
         const float ref = to_f32(e[i]);
-        EXPECT_NEAR(to_f32(a[i]), ref, atol + rtol * std::abs(ref)) << "index = " << i;
+        EXPECT_NEAR(to_f32(a[i]), ref, tol.atol + tol.rtol * std::abs(ref)) << "index = " << i;
+    }
+}
+
+template <typename T>
+void expect_logits_near(const Tensor& actual, const Tensor& expected) {
+    expect_logits_near<T>(actual, expected, tolerances(DTypeTraits<T>::value));
+}
+
+// Decode uses fused attention (FP32 scores/softmax); prefill uses generic attention
+// (BF16 intermediates). Do not require bit-match with the unfused BF16 path.
+Tolerance decode_vs_prefill_tolerances(DType dtype) {
+    switch (dtype) {
+        case DType::FP32:
+            return {1e-5, 1e-4};
+        case DType::FP16:
+            return {5e-4, 2e-3};
+        case DType::BF16:
+            return {4e-3, 2e-2};
+        default:
+            throw std::invalid_argument("unsupported dtype");
     }
 }
 
@@ -87,7 +106,8 @@ TYPED_TEST(KVCacheTest, DecodeEquivalence) {
         const int64_t V = cfg.vocab_size;
         auto step_last = step_logits.view({V});
         auto full_last = full_logits.narrow(1, static_cast<int64_t>(i), 1).view({V});
-        expect_logits_near<TypeParam>(step_last, full_last);
+        expect_logits_near<TypeParam>(step_last, full_last,
+                                      decode_vs_prefill_tolerances(DTypeTraits<TypeParam>::value));
     }
 
     EXPECT_EQ(cache.length(), static_cast<int64_t>(tokens.size()));

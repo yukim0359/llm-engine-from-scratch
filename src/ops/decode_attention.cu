@@ -1,0 +1,312 @@
+#include <cmath>
+#include <cstddef>
+#include <stdexcept>
+
+#include "llm/core/cuda_check.hpp"
+#include "llm/core/cuda_context.hpp"
+#include "llm/core/cuda_utils.cuh"
+#include "llm/core/dtype_dispatch.hpp"
+#include "llm/core/profiler.hpp"
+#include "llm/ops/op_checks.hpp"
+#include "llm/ops/ops.hpp"
+
+namespace llm {
+
+namespace {
+
+constexpr int kBlockSize = 256;
+constexpr int kWarpSize = 32;
+constexpr int kNumWarps = kBlockSize / kWarpSize;
+static_assert(kBlockSize % kWarpSize == 0, "block size must be a multiple of warp size");
+
+// Two block_reduce_* calls each declare __shared__ float[kNumWarps].
+constexpr size_t kBlockReduceSharedBytes = 2 * static_cast<size_t>(kNumWarps) * sizeof(float);
+
+template <typename T>
+__device__ float load_as_float(const T* ptr, size_t i) {
+    return static_cast<float>(ptr[i]);
+}
+
+size_t fused_decode_dynamic_shared_bytes(int64_t seq_len, int64_t head_dim) {
+    return (static_cast<size_t>(seq_len) + static_cast<size_t>(kNumWarps) * static_cast<size_t>(head_dim)) *
+           sizeof(float);
+}
+
+void check_fused_decode_shared_memory(size_t dynamic_bytes) {
+    const size_t total = dynamic_bytes + kBlockReduceSharedBytes;
+    const size_t limit = static_cast<size_t>(get_cuda_context().max_shared_memory_per_block());
+    if (total > limit) {
+        throw std::invalid_argument("fused_decode_attention shared memory exceeds device limit");
+    }
+}
+
+// Generic fallback: runtime head_dim. QK is warp/token, PV is warp/token with D strided.
+template <typename T>
+__global__ void decode_attention_kernel(const T* __restrict__ q, const T* __restrict__ k,
+                                        const T* __restrict__ v, T* __restrict__ out,
+                                        int64_t seq_len, int64_t num_kv_heads, int64_t head_dim,
+                                        int64_t gqa_ratio, float scale) {
+    extern __shared__ float scores[];
+    const int hq = blockIdx.x;
+    const int64_t hkv = static_cast<int64_t>(hq) / gqa_ratio;
+
+    const size_t q_base = static_cast<size_t>(hq) * static_cast<size_t>(head_dim);
+    const T* q_head = q + q_base;
+
+    const size_t kv_head_stride = static_cast<size_t>(head_dim);
+    const size_t kv_time_stride = static_cast<size_t>(num_kv_heads) * kv_head_stride;
+
+    const int warp = static_cast<int>(threadIdx.x / kWarpSize);
+    const int lane = threadIdx.x % kWarpSize;
+
+    for (int64_t t = warp; t < seq_len; t += kNumWarps) {
+        const T* k_head =
+            k + static_cast<size_t>(t) * kv_time_stride + static_cast<size_t>(hkv) * kv_head_stride;
+
+        float dot = 0.f;
+        for (int64_t d = lane; d < head_dim; d += kWarpSize) {
+            dot += load_as_float(q_head, static_cast<size_t>(d)) *
+                   load_as_float(k_head, static_cast<size_t>(d));
+        }
+#pragma unroll
+        for (int offset = kWarpSize / 2; offset > 0; offset /= 2) {
+            dot += __shfl_down_sync(0xffffffffu, dot, offset);
+        }
+        if (lane == 0) {
+            scores[static_cast<size_t>(t)] = dot * scale;
+        }
+    }
+    __syncthreads();
+
+    float max_val = -CUDART_INF_F;
+    for (int64_t t = static_cast<int64_t>(threadIdx.x); t < seq_len; t += blockDim.x) {
+        max_val = fmaxf(max_val, scores[static_cast<size_t>(t)]);
+    }
+    max_val = block_reduce_max<kBlockSize>(max_val);
+
+    float sum = 0.f;
+    for (int64_t t = static_cast<int64_t>(threadIdx.x); t < seq_len; t += blockDim.x) {
+        const float e = expf(scores[static_cast<size_t>(t)] - max_val);
+        scores[static_cast<size_t>(t)] = e;
+        sum += e;
+    }
+    sum = block_reduce_sum<kBlockSize>(sum);
+    const float inv_sum = 1.f / sum;
+    __syncthreads();
+
+    float* partial = scores + seq_len;
+    for (int64_t d = lane; d < head_dim; d += kWarpSize) {
+        float acc = 0.f;
+        for (int64_t t = warp; t < seq_len; t += kNumWarps) {
+            const T* v_head = v + static_cast<size_t>(t) * kv_time_stride +
+                              static_cast<size_t>(hkv) * kv_head_stride;
+            acc += scores[static_cast<size_t>(t)] * load_as_float(v_head, static_cast<size_t>(d));
+        }
+        partial[static_cast<size_t>(warp) * static_cast<size_t>(head_dim) +
+                static_cast<size_t>(d)] = acc;
+    }
+    __syncthreads();
+
+    T* out_head = out + q_base;
+    for (int64_t d = static_cast<int64_t>(threadIdx.x); d < head_dim; d += blockDim.x) {
+        float acc = 0.f;
+#pragma unroll
+        for (int w = 0; w < kNumWarps; ++w) {
+            acc += partial[static_cast<size_t>(w) * static_cast<size_t>(head_dim) +
+                           static_cast<size_t>(d)];
+        }
+        out_head[static_cast<size_t>(d)] = static_cast<T>(acc * inv_sum);
+    }
+}
+
+// Specialized: compile-time D, cached query, token-outer PV with register accumulators.
+template <typename T, int D>
+__global__ void decode_attention_fixed_kernel(const T* __restrict__ q, const T* __restrict__ k,
+                                              const T* __restrict__ v, T* __restrict__ out,
+                                              int64_t seq_len, int64_t num_kv_heads,
+                                              int64_t gqa_ratio, float scale) {
+    static_assert(D % kWarpSize == 0, "D must be divisible by warp size");
+    constexpr int N = D / kWarpSize;
+
+    extern __shared__ float scores[];
+    const int hq = blockIdx.x;
+    const int64_t hkv = static_cast<int64_t>(hq) / gqa_ratio;
+
+    const size_t q_base = static_cast<size_t>(hq) * static_cast<size_t>(D);
+    const T* q_head = q + q_base;
+
+    const size_t kv_time_stride = static_cast<size_t>(num_kv_heads) * static_cast<size_t>(D);
+
+    const int warp = static_cast<int>(threadIdx.x / kWarpSize);
+    const int lane = threadIdx.x % kWarpSize;
+
+    float q_reg[N];
+#pragma unroll
+    for (int j = 0; j < N; ++j) {
+        q_reg[j] = load_as_float(q_head, static_cast<size_t>(lane + j * kWarpSize));
+    }
+
+    for (int64_t t = warp; t < seq_len; t += kNumWarps) {
+        const T* k_head =
+            k + static_cast<size_t>(t) * kv_time_stride + static_cast<size_t>(hkv) * static_cast<size_t>(D);
+
+        float dot = 0.f;
+#pragma unroll
+        for (int j = 0; j < N; ++j) {
+            const int d = lane + j * kWarpSize;
+            dot += q_reg[j] * load_as_float(k_head, static_cast<size_t>(d));
+        }
+#pragma unroll
+        for (int offset = kWarpSize / 2; offset > 0; offset /= 2) {
+            dot += __shfl_down_sync(0xffffffffu, dot, offset);
+        }
+        if (lane == 0) {
+            scores[static_cast<size_t>(t)] = dot * scale;
+        }
+    }
+    __syncthreads();
+
+    float max_val = -CUDART_INF_F;
+    for (int64_t t = static_cast<int64_t>(threadIdx.x); t < seq_len; t += blockDim.x) {
+        max_val = fmaxf(max_val, scores[static_cast<size_t>(t)]);
+    }
+    max_val = block_reduce_max<kBlockSize>(max_val);
+
+    float sum = 0.f;
+    for (int64_t t = static_cast<int64_t>(threadIdx.x); t < seq_len; t += blockDim.x) {
+        const float e = expf(scores[static_cast<size_t>(t)] - max_val);
+        scores[static_cast<size_t>(t)] = e;
+        sum += e;
+    }
+    sum = block_reduce_sum<kBlockSize>(sum);
+    const float inv_sum = 1.f / sum;
+    __syncthreads();
+
+    float acc[N] = {};
+    for (int64_t t = warp; t < seq_len; t += kNumWarps) {
+        const T* v_head =
+            v + static_cast<size_t>(t) * kv_time_stride + static_cast<size_t>(hkv) * static_cast<size_t>(D);
+        const float p = scores[static_cast<size_t>(t)];
+#pragma unroll
+        for (int j = 0; j < N; ++j) {
+            const int d = lane + j * kWarpSize;
+            acc[j] += p * load_as_float(v_head, static_cast<size_t>(d));
+        }
+    }
+
+    float* partial = scores + seq_len;
+#pragma unroll
+    for (int j = 0; j < N; ++j) {
+        const int d = lane + j * kWarpSize;
+        partial[static_cast<size_t>(warp) * static_cast<size_t>(D) + static_cast<size_t>(d)] = acc[j];
+    }
+    __syncthreads();
+
+    T* out_head = out + q_base;
+    for (int d = static_cast<int>(threadIdx.x); d < D; d += kBlockSize) {
+        float out_acc = 0.f;
+#pragma unroll
+        for (int w = 0; w < kNumWarps; ++w) {
+            out_acc +=
+                partial[static_cast<size_t>(w) * static_cast<size_t>(D) + static_cast<size_t>(d)];
+        }
+        out_head[static_cast<size_t>(d)] = static_cast<T>(out_acc * inv_sum);
+    }
+}
+
+bool can_use_fused_decode_attention(int64_t B, int64_t Sq, int64_t Sk, int64_t Hq, int64_t Hkv,
+                                    int64_t D) {
+    if (B != 1 || Sq != 1) {
+        return false;
+    }
+    if (Sk <= 0 || Sk > kFusedDecodeAttentionMaxSeqLen) {
+        return false;
+    }
+    if (Hq <= 0 || Hkv <= 0 || D <= 0 || Hq % Hkv != 0) {
+        return false;
+    }
+    return true;
+}
+
+template <typename T, int D>
+void launch_fused_decode_fixed(const Tensor& q, const Tensor& k, const Tensor& v, Tensor& out) {
+    const int64_t Sk = k.size(1);
+    const int64_t Hq = q.size(2);
+    const int64_t Hkv = k.size(2);
+    const int64_t G = Hq / Hkv;
+    const float scale = 1.f / std::sqrt(static_cast<float>(D));
+    const size_t shared_bytes = fused_decode_dynamic_shared_bytes(Sk, D);
+    check_fused_decode_shared_memory(shared_bytes);
+
+    cudaStream_t stream = get_cuda_context().stream();
+    decode_attention_fixed_kernel<T, D><<<static_cast<int>(Hq), kBlockSize, shared_bytes, stream>>>(
+        q.data<T>(), k.data<T>(), v.data<T>(), out.data<T>(), Sk, Hkv, G, scale);
+    check_cuda(cudaGetLastError(), "decode_attention_fixed_kernel launch");
+}
+
+template <typename T>
+void launch_fused_decode_attention(const Tensor& q, const Tensor& k, const Tensor& v, Tensor& out) {
+    const int64_t D = q.size(3);
+    if (D == 64) {
+        launch_fused_decode_fixed<T, 64>(q, k, v, out);
+        return;
+    }
+    if (D == 128) {
+        launch_fused_decode_fixed<T, 128>(q, k, v, out);
+        return;
+    }
+
+    const int64_t Sk = k.size(1);
+    const int64_t Hq = q.size(2);
+    const int64_t Hkv = k.size(2);
+    const int64_t G = Hq / Hkv;
+    const float scale = 1.f / std::sqrt(static_cast<float>(D));
+    const size_t shared_bytes = fused_decode_dynamic_shared_bytes(Sk, D);
+    check_fused_decode_shared_memory(shared_bytes);
+
+    cudaStream_t stream = get_cuda_context().stream();
+    decode_attention_kernel<T><<<static_cast<int>(Hq), kBlockSize, shared_bytes, stream>>>(
+        q.data<T>(), k.data<T>(), v.data<T>(), out.data<T>(), Sk, Hkv, D, G, scale);
+    check_cuda(cudaGetLastError(), "decode_attention_kernel launch");
+}
+
+}  // namespace
+
+Tensor fused_decode_attention(const Tensor& q, const Tensor& k, const Tensor& v) {
+    LLM_PROFILE_FUNCTION();
+
+    require_cuda_contiguous_floating(q, "q");
+    require_cuda_contiguous_floating(k, "k");
+    require_cuda_contiguous_floating(v, "v");
+
+    if (q.dtype() != k.dtype() || q.dtype() != v.dtype()) {
+        throw std::invalid_argument("fused_decode_attention dtype mismatch");
+    }
+    if (q.shape().size() != 4 || k.shape().size() != 4 || v.shape().size() != 4) {
+        throw std::invalid_argument("fused_decode_attention expects q/k/v[B,S,H,D]");
+    }
+    if (k.shape() != v.shape()) {
+        throw std::invalid_argument("fused_decode_attention k and v shapes must match");
+    }
+
+    const int64_t B = q.size(0);
+    const int64_t Sq = q.size(1);
+    const int64_t Hq = q.size(2);
+    const int64_t D = q.size(3);
+    const int64_t Sk = k.size(1);
+    const int64_t Hkv = k.size(2);
+
+    if (k.size(0) != B || k.size(3) != D) {
+        throw std::invalid_argument("fused_decode_attention shape mismatch");
+    }
+    if (!can_use_fused_decode_attention(B, Sq, Sk, Hq, Hkv, D)) {
+        throw std::invalid_argument("fused_decode_attention preconditions not met");
+    }
+
+    Tensor out({B, Sq, Hq, D}, q.dtype(), Device::Cuda);
+    dispatch_float(q.dtype(),
+                   [&]<typename T>() { launch_fused_decode_attention<T>(q, k, v, out); });
+    return out;
+}
+
+}  // namespace llm

@@ -226,6 +226,50 @@ TEST(AttentionErrorTest, ZeroSk) {
     EXPECT_THROW(attention(q, k, v), std::invalid_argument);
 }
 
+template <typename T>
+void run_fused_decode_case(int64_t Sk, int64_t Hq, int64_t Hkv, int64_t D, uint32_t seed = 0) {
+    const int64_t B = 1;
+    const int64_t Sq = 1;
+    SCOPED_TRACE(Sk);
+    SCOPED_TRACE(Hq);
+    SCOPED_TRACE(Hkv);
+    SCOPED_TRACE(D);
+
+    const auto q_host = random_vector<T>(static_cast<size_t>(B * Sq * Hq * D), seed);
+    const auto k_host = random_vector<T>(static_cast<size_t>(B * Sk * Hkv * D), seed + 1);
+    const auto v_host = random_vector<T>(static_cast<size_t>(B * Sk * Hkv * D), seed + 2);
+    const auto expected =
+        cpu_attention(q_host, k_host, v_host, B, Sq, Sk, Hq, Hkv, D, /*causal=*/true);
+
+    Tensor q = Tensor::from_host({B, Sq, Hq, D}, q_host, Device::Cuda);
+    Tensor k = Tensor::from_host({B, Sk, Hkv, D}, k_host, Device::Cuda);
+    Tensor v = Tensor::from_host({B, Sk, Hkv, D}, v_host, Device::Cuda);
+    Tensor out = fused_decode_attention(q, k, v);
+
+    expect_near_vec(out.template to_host<T>(), expected,
+                    attention_tolerances(DTypeTraits<T>::value));
+}
+
+TEST(FusedDecodeAttentionTest, Shapes) {
+    const std::vector<int64_t> seq_lens = {1, 7, 8, 9, 128, 257, 1024, 2048};
+
+    for (int64_t Sk : seq_lens) {
+        run_fused_decode_case<float>(Sk, 4, 4, 64, static_cast<uint32_t>(Sk));        // MHA D=64
+        run_fused_decode_case<float>(Sk, 8, 2, 64, static_cast<uint32_t>(Sk + 17));   // GQA D=64
+        run_fused_decode_case<float>(Sk, 8, 2, 128, static_cast<uint32_t>(Sk + 33));  // GQA D=128
+        run_fused_decode_case<float>(Sk, 8, 1, 128, static_cast<uint32_t>(Sk + 51));  // MQA D=128
+        run_fused_decode_case<__half>(Sk, 8, 2, 128, static_cast<uint32_t>(Sk + 71));
+        run_fused_decode_case<__nv_bfloat16>(Sk, 32, 8, 128, static_cast<uint32_t>(Sk + 91));
+    }
+}
+
+TEST(FusedDecodeAttentionErrorTest, BatchNotOne) {
+    Tensor q({2, 1, 4, 8}, DType::FP32, Device::Cuda);
+    Tensor k({2, 4, 2, 8}, DType::FP32, Device::Cuda);
+    Tensor v({2, 4, 2, 8}, DType::FP32, Device::Cuda);
+    EXPECT_THROW(fused_decode_attention(q, k, v), std::invalid_argument);
+}
+
 TEST(AttentionErrorTest, NonContiguous) {
     auto q = Tensor({1, 4, 8, 4}, DType::FP32, Device::Cuda).transpose(2, 3);
     Tensor k({1, 4, 4, 8}, DType::FP32, Device::Cuda);
