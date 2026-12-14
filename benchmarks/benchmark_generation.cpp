@@ -94,7 +94,7 @@ int main(int argc, char** argv) {
     constexpr int kWarmup = 3;
     constexpr int kTrials = 5;
     constexpr uint32_t kSeed = 42;
-    const std::vector<size_t> prompt_lens = {32, 128, 256, 512, 1024};
+    const std::vector<size_t> prompt_lens = {32, 128, 256, 512, 1024, 2048, 4096, 8192, 16384};
 
     auto model = load_model(model_dir, DType::BF16);
     const int32_t vocab_size = static_cast<int32_t>(model.config().vocab_size);

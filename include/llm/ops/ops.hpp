@@ -7,7 +7,7 @@
 namespace llm {
 
 // Fused decode attention (attention() fast path) supports seq_len up to this value.
-inline constexpr int64_t kFusedDecodeAttentionMaxSeqLen = 8192;
+inline constexpr int64_t kFusedDecodeAttentionMaxSeqLen = 32768;
 
 // y = x @ W^T (+ b). weight is [N, K] (PyTorch nn.Linear). nullptr bias skips the add.
 // FP32 / FP16 / BF16; cuBLASLt matmul with FP32 accumulate; bias fused via EPILOGUE_BIAS.

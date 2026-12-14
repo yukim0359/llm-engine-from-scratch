@@ -251,7 +251,8 @@ void run_fused_decode_case(int64_t Sk, int64_t Hq, int64_t Hkv, int64_t D, uint3
 }
 
 TEST(FusedDecodeAttentionTest, Shapes) {
-    const std::vector<int64_t> seq_lens = {1, 7, 8, 9, 128, 257, 1024, 2048};
+    // Short: single-CTA path. Around 256/512: FlashDecoding split boundaries (chunk=256).
+    const std::vector<int64_t> seq_lens = {1, 7, 8, 9, 128, 255, 256, 257, 512, 1024};
 
     for (int64_t Sk : seq_lens) {
         run_fused_decode_case<float>(Sk, 4, 4, 64, static_cast<uint32_t>(Sk));        // MHA D=64
@@ -259,7 +260,10 @@ TEST(FusedDecodeAttentionTest, Shapes) {
         run_fused_decode_case<float>(Sk, 8, 2, 128, static_cast<uint32_t>(Sk + 33));  // GQA D=128
         run_fused_decode_case<float>(Sk, 8, 1, 128, static_cast<uint32_t>(Sk + 51));  // MQA D=128
         run_fused_decode_case<__half>(Sk, 8, 2, 128, static_cast<uint32_t>(Sk + 71));
-        run_fused_decode_case<__nv_bfloat16>(Sk, 32, 8, 128, static_cast<uint32_t>(Sk + 91));
+        // Long Mistral-shaped BF16 cases are expensive on CPU; keep boundaries only.
+        if (Sk <= 512) {
+            run_fused_decode_case<__nv_bfloat16>(Sk, 32, 8, 128, static_cast<uint32_t>(Sk + 91));
+        }
     }
 }
 

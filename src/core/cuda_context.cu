@@ -49,7 +49,7 @@ CudaContext::CudaContext() {
         int device = 0;
         check_cuda(cudaGetDevice(&device), "cudaGetDevice");
         check_cuda(cudaDeviceGetAttribute(&max_shared_memory_per_block_,
-                                         cudaDevAttrMaxSharedMemoryPerBlock, device),
+                                          cudaDevAttrMaxSharedMemoryPerBlock, device),
                    "cudaDeviceGetAttribute MaxSharedMemoryPerBlock");
 
         cudaMemPool_t pool = nullptr;
