@@ -58,6 +58,7 @@ add_library(engine
   src/ops/causal_mask.cu
   src/ops/attention.cu
   src/ops/decode_attention.cu
+  src/ops/flash_attention.cu
   src/model/transformer_block.cu
   src/model/model.cu
   src/model/kv_cache.cpp

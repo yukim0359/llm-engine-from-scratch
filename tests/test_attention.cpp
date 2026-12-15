@@ -274,6 +274,87 @@ TEST(FusedDecodeAttentionErrorTest, BatchNotOne) {
     EXPECT_THROW(fused_decode_attention(q, k, v), std::invalid_argument);
 }
 
+template <typename T>
+void run_flash_case(int64_t B, int64_t Sq, int64_t Sk, int64_t Hq, int64_t Hkv, int64_t D,
+                    bool causal = true, uint32_t seed = 0) {
+    SCOPED_TRACE(B);
+    SCOPED_TRACE(Sq);
+    SCOPED_TRACE(Sk);
+    SCOPED_TRACE(Hq);
+    SCOPED_TRACE(Hkv);
+    SCOPED_TRACE(D);
+    SCOPED_TRACE(causal);
+
+    const auto q_host = random_vector<T>(static_cast<size_t>(B * Sq * Hq * D), seed);
+    const auto k_host = random_vector<T>(static_cast<size_t>(B * Sk * Hkv * D), seed + 1);
+    const auto v_host = random_vector<T>(static_cast<size_t>(B * Sk * Hkv * D), seed + 2);
+    const auto expected = cpu_attention(q_host, k_host, v_host, B, Sq, Sk, Hq, Hkv, D, causal);
+
+    Tensor q = Tensor::from_host({B, Sq, Hq, D}, q_host, Device::Cuda);
+    Tensor k = Tensor::from_host({B, Sk, Hkv, D}, k_host, Device::Cuda);
+    Tensor v = Tensor::from_host({B, Sk, Hkv, D}, v_host, Device::Cuda);
+    Tensor out = flash_attention(q, k, v, causal);
+
+    expect_near_vec(out.template to_host<T>(), expected,
+                    attention_tolerances(DTypeTraits<T>::value));
+}
+
+TEST(FlashAttentionTest, Small) {
+    run_flash_case<__half>(1, 16, 16, 4, 4, 64);
+    run_flash_case<__nv_bfloat16>(1, 16, 16, 4, 4, 64, true, 3);
+}
+
+TEST(FlashAttentionTest, TileBoundary) {
+    run_flash_case<__half>(1, 32, 32, 4, 4, 64);
+    run_flash_case<__nv_bfloat16>(1, 32, 32, 4, 4, 64, true, 5);
+    run_flash_case<__half>(1, 64, 64, 4, 4, 64, true, 11);
+    run_flash_case<__nv_bfloat16>(1, 64, 64, 4, 4, 128, true, 13);
+}
+
+TEST(FlashAttentionTest, Unaligned) {
+    run_flash_case<__half>(1, 33, 33, 4, 4, 128);
+    run_flash_case<__nv_bfloat16>(1, 33, 33, 4, 4, 128, true, 7);
+    // BQ=128 / BK=64 edges.
+    for (int S : {31, 32, 33, 63, 64, 65, 127, 128, 129}) {
+        run_flash_case<__half>(1, S, S, 4, 4, 64, true, 100 + S);
+        run_flash_case<__nv_bfloat16>(1, S, S, 4, 4, 128, true, 200 + S);
+    }
+}
+
+TEST(FlashAttentionTest, TinyLlamaLike) {
+    run_flash_case<__half>(1, 128, 128, 32, 4, 64);
+}
+
+TEST(FlashAttentionTest, MistralLike) {
+    run_flash_case<__nv_bfloat16>(1, 128, 128, 32, 8, 128);
+}
+
+TEST(FlashAttentionTest, ChunkedPrefill) {
+    run_flash_case<__nv_bfloat16>(1, 64, 257, 32, 8, 128);
+}
+
+TEST(FlashAttentionTest, NonCausal) {
+    run_flash_case<__half>(1, 64, 96, 4, 4, 64, /*causal=*/false);
+}
+
+TEST(FlashAttentionTest, BatchTwo) {
+    run_flash_case<__half>(2, 48, 48, 4, 2, 64);
+}
+
+TEST(FlashAttentionErrorTest, UnsupportedDtype) {
+    Tensor q({1, 16, 4, 64}, DType::FP32, Device::Cuda);
+    Tensor k({1, 16, 4, 64}, DType::FP32, Device::Cuda);
+    Tensor v({1, 16, 4, 64}, DType::FP32, Device::Cuda);
+    EXPECT_THROW(flash_attention(q, k, v), std::invalid_argument);
+}
+
+TEST(FlashAttentionErrorTest, UnsupportedHeadDim) {
+    Tensor q({1, 16, 4, 32}, DType::FP16, Device::Cuda);
+    Tensor k({1, 16, 4, 32}, DType::FP16, Device::Cuda);
+    Tensor v({1, 16, 4, 32}, DType::FP16, Device::Cuda);
+    EXPECT_THROW(flash_attention(q, k, v), std::invalid_argument);
+}
+
 TEST(AttentionErrorTest, NonContiguous) {
     auto q = Tensor({1, 4, 8, 4}, DType::FP32, Device::Cuda).transpose(2, 3);
     Tensor k({1, 4, 4, 8}, DType::FP32, Device::Cuda);

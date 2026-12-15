@@ -2,9 +2,9 @@
 
 #include "llm/core/cuda_check.hpp"
 #include "llm/core/cuda_context.hpp"
-#include "llm/core/cuda_utils.cuh"
 #include "llm/core/dtype_dispatch.hpp"
 #include "llm/core/profiler.hpp"
+#include "llm/cuda/cuda_utils.cuh"
 #include "llm/ops/op_checks.hpp"
 #include "llm/ops/ops.hpp"
 

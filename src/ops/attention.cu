@@ -1,4 +1,5 @@
 #include <cmath>
+#include <cstdint>
 #include <stdexcept>
 
 #include "llm/core/profiler.hpp"
@@ -55,6 +56,14 @@ Tensor attention(const Tensor& q, const Tensor& k, const Tensor& v, bool causal)
 
     if (B == 1 && Sq == 1 && Sk > 0 && Sk <= kFusedDecodeAttentionMaxSeqLen) {
         return fused_decode_attention(q, k, v);
+    }
+
+    const bool flash_aligned = q.numel() == 0 || (reinterpret_cast<uintptr_t>(q.data()) % 16 == 0 &&
+                                                  reinterpret_cast<uintptr_t>(k.data()) % 16 == 0 &&
+                                                  reinterpret_cast<uintptr_t>(v.data()) % 16 == 0);
+    if (Sq > 1 && (D == 64 || D == 128) && (q.dtype() == DType::FP16 || q.dtype() == DType::BF16) &&
+        flash_aligned) {
+        return flash_attention(q, k, v, causal);
     }
 
     const int64_t G = Hq / Hkv;

@@ -46,10 +46,13 @@ Tensor matmul(const Tensor& a, const Tensor& b, bool transpose_a = false, bool t
 void causal_mask_(Tensor& scores, int64_t query_start);
 
 // Multi-head / GQA / MQA attention. q[B,Sq,Hq,D], k/v[B,Sk,Hkv,D] -> [B,Sq,Hq,D].
-// Decode (B==1, Sq==1, Sk<=8192) uses a single fused kernel per query head.
+// Decode (B==1, Sq==1) uses fused/FlashDecoding; Prefill FP16/BF16 D=64/128 uses FlashAttention.
 Tensor attention(const Tensor& q, const Tensor& k, const Tensor& v, bool causal = true);
 
 // Fused decode attention (B==1, Sq==1). KV layout [B,T,Hkv,D]; otherwise throws.
 Tensor fused_decode_attention(const Tensor& q, const Tensor& k, const Tensor& v);
+
+// Prefill FlashAttention (WMMA + online softmax). FP16/BF16 and D=64/128 only.
+Tensor flash_attention(const Tensor& q, const Tensor& k, const Tensor& v, bool causal = true);
 
 }  // namespace llm
