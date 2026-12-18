@@ -57,6 +57,25 @@ class KVCacheTest : public ::testing::Test {};
 using KVCacheTypes = ::testing::Types<float, __nv_bfloat16>;
 TYPED_TEST_SUITE(KVCacheTest, KVCacheTypes);
 
+TYPED_TEST(KVCacheTest, QkNormPrefillEquivalence) {
+    auto cfg = tiny_config(/*layers=*/2);
+    cfg.qk_norm = true;
+    cfg.hidden_size = 12;
+    Model model = make_model<TypeParam>(cfg, /*seed=*/4);
+
+    const std::vector<int32_t> ids_host = {1, 2, 3, 4};
+    const std::vector<int32_t> pos_host = {0, 1, 2, 3};
+    auto ids = Tensor::from_host({1, 4}, ids_host, Device::Cuda);
+    auto pos = Tensor::from_host({1, 4}, pos_host, Device::Cuda);
+
+    auto baseline = model.forward(ids, pos);
+    auto cache = model.make_kv_cache(cfg.max_position_embeddings);
+    auto cached = model.forward(ids, pos, &cache);
+
+    EXPECT_EQ(cache.length(), 4);
+    expect_logits_near<TypeParam>(cached, baseline);
+}
+
 TYPED_TEST(KVCacheTest, PrefillEquivalence) {
     const auto cfg = tiny_config(/*layers=*/2);
     Model model = make_model<TypeParam>(cfg, /*seed=*/3);

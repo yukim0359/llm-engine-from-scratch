@@ -6,8 +6,10 @@
 
 namespace llm {
 
-// Decode attention (attention() fast path) supports seq_len up to this value.
-inline constexpr int64_t kDecodeAttentionMaxSeqLen = 32768;
+// TODO: drop this cap and decide from the real limits.
+// FlashDecoding: split count, grid dimensions, and merge shared memory.
+// Generic decode: shared memory for the full score row.
+inline constexpr int64_t kDecodeAttentionMaxSeqLen = 65536;
 
 // y = x @ W^T (+ b). weight is [N, K] (PyTorch nn.Linear). nullptr bias skips the add.
 // FP32 / FP16 / BF16; cuBLASLt matmul with FP32 accumulate; bias fused via EPILOGUE_BIAS.

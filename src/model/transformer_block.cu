@@ -15,7 +15,6 @@ Tensor self_attention(const Tensor& x, const Tensor& position_ids, const Attenti
 
     const int64_t B = x.size(0);
     const int64_t S = x.size(1);
-    const int64_t C = x.size(2);
     const int64_t Hq = config.num_attention_heads;
     const int64_t Hkv = config.num_key_value_heads;
     const int64_t D = config.head_dim;
@@ -26,6 +25,11 @@ Tensor self_attention(const Tensor& x, const Tensor& position_ids, const Attenti
     auto q = qkv.narrow(2, 0, Q).contiguous().view({B, S, Hq, D});
     auto k = qkv.narrow(2, Q, KV).contiguous().view({B, S, Hkv, D});
     auto v = qkv.narrow(2, Q + KV, KV).contiguous().view({B, S, Hkv, D});
+
+    if (w.qk_norm) {
+        q = rmsnorm(q, w.qk_norm->q, config.rms_norm_eps);
+        k = rmsnorm(k, w.qk_norm->k, config.rms_norm_eps);
+    }
 
     q = rope(q, position_ids, config.rope_theta);
     k = rope(k, position_ids, config.rope_theta);
@@ -47,7 +51,7 @@ Tensor self_attention(const Tensor& x, const Tensor& position_ids, const Attenti
     }
 
     auto a = attention(q, k, v, /*causal=*/true);
-    a = a.view({B, S, C});
+    a = a.view({B, S, Q});
     return linear(a, w.o_proj);
 }
 

@@ -102,6 +102,10 @@ TYPED_TEST(RmsNormTest, BatchedInput) {
     run_case<TypeParam>({2, 3, 128});
 }
 
+TYPED_TEST(RmsNormTest, HeadRows) {
+    run_case<TypeParam>({2, 3, 4, 8});
+}
+
 TYPED_TEST(RmsNormTest, EmptyInput) {
     run_case<TypeParam>({0, 128});
 }

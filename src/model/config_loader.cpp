@@ -2,14 +2,32 @@
 
 #include <algorithm>
 #include <fstream>
+#include <iterator>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 #include "llm/model/json_utils.hpp"
 #include "llm/model/model_checks.hpp"
 
 namespace llm {
+
+namespace {
+
+struct ModelSpec {
+    std::string_view model_type;
+    std::string_view architecture;
+    bool qk_norm;
+};
+
+constexpr ModelSpec kModelSpecs[] = {
+    {"llama", "LlamaForCausalLM", false},
+    {"mistral", "MistralForCausalLM", false},
+    {"qwen3", "Qwen3ForCausalLM", true},
+};
+
+}  // namespace
 
 CheckpointConfig load_config(const std::filesystem::path& path) {
     std::ifstream file(path);
@@ -21,12 +39,12 @@ CheckpointConfig load_config(const std::filesystem::path& path) {
     file >> j;
 
     const auto model_type = j.at("model_type").get<std::string>();
-    if (model_type != "llama" && model_type != "mistral") {
+    const auto it =
+        std::ranges::find(kModelSpecs, std::string_view(model_type), &ModelSpec::model_type);
+    if (it == std::end(kModelSpecs)) {
         throw std::invalid_argument("unsupported model type: " + model_type);
     }
-
-    const std::string expected_architecture =
-        model_type == "llama" ? "LlamaForCausalLM" : "MistralForCausalLM";
+    const std::string expected_architecture(it->architecture);
     if (j.contains("architectures")) {
         const auto& architectures = j.at("architectures");
         if (!architectures.is_array() || std::find(architectures.begin(), architectures.end(),
@@ -72,12 +90,15 @@ CheckpointConfig load_config(const std::filesystem::path& path) {
     if (c.num_attention_heads <= 0) {
         throw std::invalid_argument("invalid head count");
     }
-    if (c.hidden_size % c.num_attention_heads != 0) {
-        throw std::invalid_argument("hidden_size must be divisible by num_attention_heads");
+    if (j.contains("head_dim")) {
+        c.head_dim = parse_nonnegative_int64(j.at("head_dim"));
+    } else {
+        if (c.hidden_size % c.num_attention_heads != 0) {
+            throw std::invalid_argument("hidden_size must be divisible by num_attention_heads");
+        }
+        c.head_dim = c.hidden_size / c.num_attention_heads;
     }
-
-    c.head_dim = j.contains("head_dim") ? parse_nonnegative_int64(j.at("head_dim"))
-                                        : c.hidden_size / c.num_attention_heads;
+    c.qk_norm = it->qk_norm;
     c.rms_norm_eps = j.at("rms_norm_eps").get<float>();
     c.rope_theta = j.value("rope_theta", 10000.f);
     c.bos_token_id = j.value("bos_token_id", -1);

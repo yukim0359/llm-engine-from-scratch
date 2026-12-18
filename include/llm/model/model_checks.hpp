@@ -26,10 +26,15 @@ inline void validate_config(const ModelConfig& config) {
     if (config.num_attention_heads % config.num_key_value_heads != 0) {
         throw std::invalid_argument("num_attention_heads must be divisible by num_key_value_heads");
     }
-    // Avoid signed overflow from Hq * D on huge configs.
-    if (config.hidden_size % config.num_attention_heads != 0 ||
-        config.hidden_size / config.num_attention_heads != config.head_dim) {
-        throw std::invalid_argument("hidden_size must equal num_attention_heads * head_dim");
+    // Reject products that do not fit in int64.
+    if (config.num_attention_heads > std::numeric_limits<int64_t>::max() / config.head_dim ||
+        config.num_key_value_heads > std::numeric_limits<int64_t>::max() / config.head_dim) {
+        throw std::invalid_argument("attention head dimension product overflows");
+    }
+    const int64_t q_dim = config.num_attention_heads * config.head_dim;
+    const int64_t kv_dim = config.num_key_value_heads * config.head_dim;
+    if (kv_dim > (std::numeric_limits<int64_t>::max() - q_dim) / 2) {
+        throw std::invalid_argument("qkv projection rows overflow");
     }
     if (config.head_dim % 2 != 0) {
         throw std::invalid_argument("head_dim must be even for RoPE");
@@ -61,13 +66,21 @@ inline void validate_block_weights(const TransformerBlockWeights& w, const Model
                                    DType dtype) {
     const int64_t C = config.hidden_size;
     const int64_t I = config.intermediate_size;
-    const int64_t G = config.num_attention_heads / config.num_key_value_heads;
-    // After validate_config: C == Hq * D, so q/o are C and kv is C / G.
-    const int64_t kv_dim = C / G;
+    const int64_t Q = config.num_attention_heads * config.head_dim;
+    const int64_t KV = config.num_key_value_heads * config.head_dim;
 
     require_weight(w.input_layernorm, "input_layernorm", {C}, dtype);
-    require_weight(w.attention.qkv_proj, "qkv_proj", {C + 2 * kv_dim, C}, dtype);
-    require_weight(w.attention.o_proj, "o_proj", {C, C}, dtype);
+    require_weight(w.attention.qkv_proj, "qkv_proj", {Q + 2 * KV, C}, dtype);
+    require_weight(w.attention.o_proj, "o_proj", {C, Q}, dtype);
+    if (config.qk_norm) {
+        if (!w.attention.qk_norm) {
+            throw std::invalid_argument("qk_norm weights are required");
+        }
+        require_weight(w.attention.qk_norm->q, "q_norm", {config.head_dim}, dtype);
+        require_weight(w.attention.qk_norm->k, "k_norm", {config.head_dim}, dtype);
+    } else if (w.attention.qk_norm) {
+        throw std::invalid_argument("qk_norm weights require qk_norm");
+    }
     require_weight(w.post_attention_layernorm, "post_attention_layernorm", {C}, dtype);
     require_weight(w.mlp.gate_up_proj, "gate_up_proj", {2 * I, C}, dtype);
     require_weight(w.mlp.down_proj, "down_proj", {C, I}, dtype);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "llm/core/tensor.hpp"
@@ -23,11 +24,20 @@ struct ModelConfig {
     int32_t bos_token_id = -1;
     int32_t eos_token_id = -1;
     int64_t max_position_embeddings = 0;
+
+    // Qwen3 normalizes each Q and K head before RoPE.
+    bool qk_norm = false;
+};
+
+struct QKNormWeights {
+    Tensor q;  // [head_dim]
+    Tensor k;  // [head_dim]
 };
 
 struct AttentionWeights {
     Tensor qkv_proj;  // [Hq*D + 2*Hkv*D, C]
-    Tensor o_proj;
+    Tensor o_proj;    // [C, Hq*D]
+    std::optional<QKNormWeights> qk_norm;
 };
 
 struct MLPWeights {

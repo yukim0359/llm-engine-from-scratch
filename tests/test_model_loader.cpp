@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -24,7 +25,7 @@ using test_st::write_safetensors_at;
 
 nlohmann::json config_to_json(const ModelConfig& c, bool tie_word_embeddings) {
     return {
-        {"model_type", "llama"},
+        {"model_type", c.qk_norm ? "qwen3" : "llama"},
         {"hidden_act", "silu"},
         {"vocab_size", c.vocab_size},
         {"hidden_size", c.hidden_size},
@@ -71,6 +72,12 @@ std::vector<HostTensor> weights_to_host_tensors(const ModelConfig& c, const Mode
                                                        layer.attention.qkv_proj.narrow(0, Q, KV)));
         tensors.push_back(host_tensor_from_cuda<float>(
             p + "self_attn.v_proj.weight", layer.attention.qkv_proj.narrow(0, Q + KV, KV)));
+        if (layer.attention.qk_norm) {
+            tensors.push_back(host_tensor_from_cuda<float>(p + "self_attn.q_norm.weight",
+                                                           layer.attention.qk_norm->q));
+            tensors.push_back(host_tensor_from_cuda<float>(p + "self_attn.k_norm.weight",
+                                                           layer.attention.qk_norm->k));
+        }
         tensors.push_back(
             host_tensor_from_cuda<float>(p + "self_attn.o_proj.weight", layer.attention.o_proj));
         tensors.push_back(host_tensor_from_cuda<float>(p + "post_attention_layernorm.weight",
@@ -145,6 +152,43 @@ TEST(ModelLoaderTest, TiedWeights) {
     auto pos = Tensor::from_host({1, 3}, std::vector<int32_t>{0, 1, 2}, Device::Cuda);
 
     expect_logits_equal(loaded.forward(ids, pos), direct.forward(ids, pos));
+    fs::remove_all(dir);
+}
+
+TEST(ModelLoaderTest, QkNormWeights) {
+    auto cfg = tiny_config(/*layers=*/1);
+    cfg.qk_norm = true;
+    cfg.hidden_size = 12;
+    const ModelWeights weights = make_model_weights<float>(cfg, /*seed=*/7);
+    const fs::path dir = write_checkpoint("model_loader_qk_norm", cfg, weights, /*tie=*/false);
+
+    Model direct(cfg, weights.embed_tokens, weights.layers, weights.norm, weights.lm_head);
+    Model loaded = load_model(dir);
+
+    auto ids = Tensor::from_host({1, 3}, std::vector<int32_t>{1, 2, 3}, Device::Cuda);
+    auto pos = Tensor::from_host({1, 3}, std::vector<int32_t>{0, 1, 2}, Device::Cuda);
+    expect_logits_equal(loaded.forward(ids, pos), direct.forward(ids, pos));
+    fs::remove_all(dir);
+}
+
+TEST(ModelLoaderTest, MissingQkNormWeight) {
+    auto cfg = tiny_config(/*layers=*/1);
+    cfg.qk_norm = true;
+    const ModelWeights weights = make_model_weights<float>(cfg, /*seed=*/8);
+    auto tensors = weights_to_host_tensors(cfg, weights, /*tie=*/false);
+    tensors.erase(std::remove_if(tensors.begin(), tensors.end(),
+                                 [](const HostTensor& t) {
+                                     return t.name.find("self_attn.q_norm.weight") !=
+                                            std::string::npos;
+                                 }),
+                  tensors.end());
+
+    const fs::path dir = fs::temp_directory_path() / "model_loader_missing_qk_norm";
+    fs::create_directories(dir);
+    write_config_json(dir / "config.json", cfg, /*tie=*/false);
+    write_safetensors_at(dir / "model.safetensors", tensors);
+
+    EXPECT_THROW(load_model(dir), std::out_of_range);
     fs::remove_all(dir);
 }
 

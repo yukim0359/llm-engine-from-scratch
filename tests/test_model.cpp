@@ -161,10 +161,19 @@ TEST(ModelErrorTest, LayerCountMismatch) {
                  std::invalid_argument);
 }
 
-TEST(ModelErrorTest, HiddenSizeMismatch) {
-    auto cfg = tiny_config();
-    cfg.hidden_size = 15;  // not Hq * D
-    EXPECT_THROW(make_model<float>(cfg, 0), std::invalid_argument);
+TEST(ModelErrorTest, HiddenSizeIndependentOfHeadDim) {
+    auto cfg = tiny_config(/*layers=*/1);
+    cfg.hidden_size = 12;  // Hq * D == 16
+    cfg.qk_norm = true;
+    Model model = make_model<float>(cfg, 0);
+
+    auto ids = Tensor::from_host({1, 2}, std::vector<int32_t>{1, 2}, Device::Cuda);
+    auto pos = Tensor::from_host({1, 2}, std::vector<int32_t>{0, 1}, Device::Cuda);
+    Tensor logits = model.forward(ids, pos);
+    EXPECT_EQ(logits.shape(), (std::vector<int64_t>{1, 2, cfg.vocab_size}));
+    for (const float v : logits.to_host<float>()) {
+        EXPECT_TRUE(std::isfinite(v));
+    }
 }
 
 TEST(ModelErrorTest, BlockWeightShapeMismatch) {

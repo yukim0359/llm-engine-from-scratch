@@ -68,6 +68,32 @@ nlohmann::json valid_mistral_config() {
     };
 }
 
+nlohmann::json valid_qwen3_config() {
+    return {
+        {"architectures", {"Qwen3ForCausalLM"}},
+        {"attention_bias", false},
+        {"attention_dropout", 0.0},
+        {"bos_token_id", 151643},
+        {"eos_token_id", 151645},
+        {"head_dim", 128},
+        {"hidden_act", "silu"},
+        {"hidden_size", 4096},
+        {"initializer_range", 0.02},
+        {"intermediate_size", 12288},
+        {"max_position_embeddings", 40960},
+        {"model_type", "qwen3"},
+        {"num_attention_heads", 32},
+        {"num_hidden_layers", 36},
+        {"num_key_value_heads", 8},
+        {"rms_norm_eps", 1e-6},
+        {"rope_scaling", nullptr},
+        {"rope_theta", 1000000.0},
+        {"sliding_window", nullptr},
+        {"tie_word_embeddings", false},
+        {"vocab_size", 151936},
+    };
+}
+
 }  // namespace
 
 TEST(ConfigLoaderTest, LoadTinyLlamaLike) {
@@ -86,6 +112,7 @@ TEST(ConfigLoaderTest, LoadTinyLlamaLike) {
     EXPECT_EQ(ckpt.model.bos_token_id, 1);
     EXPECT_EQ(ckpt.model.eos_token_id, 2);
     EXPECT_EQ(ckpt.model.max_position_embeddings, 2048);
+    EXPECT_FALSE(ckpt.model.qk_norm);
     EXPECT_FALSE(ckpt.tie_word_embeddings);
     fs::remove(path);
 }
@@ -106,7 +133,41 @@ TEST(ConfigLoaderTest, LoadMistralConfig) {
     EXPECT_EQ(ckpt.model.bos_token_id, 1);
     EXPECT_EQ(ckpt.model.eos_token_id, 2);
     EXPECT_EQ(ckpt.model.max_position_embeddings, 32768);
+    EXPECT_FALSE(ckpt.model.qk_norm);
     EXPECT_FALSE(ckpt.tie_word_embeddings);
+    fs::remove(path);
+}
+
+TEST(ConfigLoaderTest, LoadQwen3Config) {
+    const auto path = write_config("cfg_qwen3.json", valid_qwen3_config());
+    const CheckpointConfig ckpt = load_config(path);
+
+    EXPECT_EQ(ckpt.model.vocab_size, 151936);
+    EXPECT_EQ(ckpt.model.hidden_size, 4096);
+    EXPECT_EQ(ckpt.model.intermediate_size, 12288);
+    EXPECT_EQ(ckpt.model.num_hidden_layers, 36);
+    EXPECT_EQ(ckpt.model.num_attention_heads, 32);
+    EXPECT_EQ(ckpt.model.num_key_value_heads, 8);
+    EXPECT_EQ(ckpt.model.head_dim, 128);
+    EXPECT_FLOAT_EQ(ckpt.model.rms_norm_eps, 1e-6f);
+    EXPECT_FLOAT_EQ(ckpt.model.rope_theta, 1000000.f);
+    EXPECT_EQ(ckpt.model.bos_token_id, 151643);
+    EXPECT_EQ(ckpt.model.eos_token_id, 151645);
+    EXPECT_EQ(ckpt.model.max_position_embeddings, 40960);
+    EXPECT_TRUE(ckpt.model.qk_norm);
+    EXPECT_FALSE(ckpt.tie_word_embeddings);
+    fs::remove(path);
+}
+
+TEST(ConfigLoaderTest, HeadDimIndependentOfHiddenSize) {
+    auto j = valid_qwen3_config();
+    j["hidden_size"] = 2048;
+    j["num_attention_heads"] = 32;
+    j["head_dim"] = 128;
+    const auto path = write_config("cfg_qwen3_wide_heads.json", j);
+    const CheckpointConfig ckpt = load_config(path);
+    EXPECT_EQ(ckpt.model.hidden_size, 2048);
+    EXPECT_EQ(ckpt.model.head_dim, 128);
     fs::remove(path);
 }
 

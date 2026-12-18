@@ -46,6 +46,12 @@ Model load_model(const std::filesystem::path& dir, std::optional<DType> dtype) {
         require_weight(k, "k_proj", {KV, C}, weight_dtype);
         require_weight(v, "v_proj", {KV, C}, weight_dtype);
         w.attention.qkv_proj = concat_rows({q, k, v});
+        if (config.qk_norm) {
+            w.attention.qk_norm = QKNormWeights{
+                load(p + "self_attn.q_norm.weight"),
+                load(p + "self_attn.k_norm.weight"),
+            };
+        }
 
         w.attention.o_proj = load(p + "self_attn.o_proj.weight");
         w.post_attention_layernorm = load(p + "post_attention_layernorm.weight");
