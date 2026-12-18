@@ -11,9 +11,12 @@ namespace llm {
 Tensor attention(const Tensor& q, const Tensor& k, const Tensor& v, bool causal) {
     LLM_PROFILE_FUNCTION();
 
-    require_cuda_contiguous_floating(q, "q");
-    require_cuda_contiguous_floating(k, "k");
-    require_cuda_contiguous_floating(v, "v");
+    require_cuda(q, "q");
+    require_cuda(k, "k");
+    require_cuda(v, "v");
+    require_floating(q, "q");
+    require_floating(k, "k");
+    require_floating(v, "v");
 
     if (q.dtype() != k.dtype() || q.dtype() != v.dtype()) {
         throw std::invalid_argument("attention dtype mismatch");
@@ -54,9 +57,13 @@ Tensor attention(const Tensor& q, const Tensor& k, const Tensor& v, bool causal)
         throw std::invalid_argument("causal attention requires Sq <= Sk");
     }
 
-    if (B == 1 && Sq == 1 && Sk > 0 && Sk <= kFusedDecodeAttentionMaxSeqLen) {
-        return fused_decode_attention(q, k, v);
+    if (B >= 1 && Sq == 1 && Sk > 0 && Sk <= kDecodeAttentionMaxSeqLen) {
+        return decode_attention(q, k, v);
     }
+
+    require_contiguous(q, "q");
+    require_contiguous(k, "k");
+    require_contiguous(v, "v");
 
     const bool flash_aligned = q.numel() == 0 || (reinterpret_cast<uintptr_t>(q.data()) % 16 == 0 &&
                                                   reinterpret_cast<uintptr_t>(k.data()) % 16 == 0 &&

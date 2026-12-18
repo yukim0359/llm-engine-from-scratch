@@ -1,42 +1,142 @@
 #include "llm/runtime/generation.hpp"
 
 #include <algorithm>
-#include <cmath>
-#include <limits>
-#include <numeric>
 #include <optional>
 #include <stdexcept>
 #include <vector>
 
 #include "llm/core/profiler.hpp"
 #include "llm/model/kv_cache.hpp"
+#include "llm/ops/ops.hpp"
 
 namespace llm {
 
-int32_t greedy_next_token(const Tensor& logits) {
+TokenBatch generate_greedy_batch(const Model& model, TokenBatch prompts,
+                                 const GenerationConfig& config,
+                                 const BatchTokenCallback& on_token) {
     LLM_PROFILE_FUNCTION();
 
-    if (logits.shape().size() != 3 || logits.size(0) != 1 || logits.size(1) <= 0 ||
-        logits.size(2) <= 0) {
-        throw std::invalid_argument("expected logits[1,S,V] with S,V > 0");
+    if (prompts.empty()) {
+        throw std::invalid_argument("empty batch");
     }
 
-    const int64_t V = logits.size(2);
-
-    if (V > std::numeric_limits<int32_t>::max()) {
-        throw std::invalid_argument("vocab size too large");
+    const size_t batch = prompts.size();
+    const size_t prompt_len = prompts[0].size();
+    if (prompt_len == 0) {
+        throw std::invalid_argument("empty prompt");
+    }
+    for (const TokenSequence& prompt : prompts) {
+        if (prompt.size() != prompt_len) {
+            throw std::invalid_argument("static batch requires equal prompt lengths");
+        }
     }
 
-    auto host = logits.to(Device::Cpu, DType::FP32).contiguous();
-
-    const float* begin = host.data<float>() + host.numel() - static_cast<size_t>(V);
-    const float* end = begin + V;
-
-    if (!std::all_of(begin, end, [](float x) { return std::isfinite(x); })) {
-        throw std::runtime_error("non-finite logits");
+    const size_t max_seq_len = static_cast<size_t>(model.config().max_position_embeddings);
+    if (prompt_len > max_seq_len) {
+        throw std::invalid_argument("invalid sequence length");
     }
 
-    return static_cast<int32_t>(std::max_element(begin, end) - begin);
+    const size_t num_steps = std::min(config.max_new_tokens, max_seq_len - prompt_len);
+    if (num_steps == 0) {
+        return prompts;
+    }
+
+    const int32_t eos_id = config.eos_token_id.value_or(model.config().eos_token_id);
+    TokenBatch outputs = prompts;
+    TokenBatch sequences = std::move(prompts);
+    std::vector<uint8_t> finished(batch, 0);
+    size_t num_finished = 0;
+
+    std::optional<KVCache> cache;
+    if (config.use_kv_cache) {
+        cache.emplace(model.make_kv_cache(static_cast<int64_t>(prompt_len + num_steps),
+                                          static_cast<int64_t>(batch)));
+    }
+
+    std::optional<Tensor> pending_ids;
+
+    for (size_t step = 0; step < num_steps; ++step) {
+        LLM_PROFILE_SCOPE(step == 0 ? "prefill" : "decode_step");
+
+        const int64_t past_len = cache ? cache->length() : 0;
+        const int64_t S = static_cast<int64_t>(sequences[0].size()) - past_len;
+        if (S <= 0) {
+            throw std::runtime_error("generation step has no new tokens");
+        }
+
+        Tensor ids;
+        Tensor pos;
+        if (pending_ids) {
+            if (S != 1) {
+                throw std::runtime_error("pending decode ids do not match the step");
+            }
+            ids = std::move(*pending_ids);
+            pending_ids.reset();
+            const std::vector<int32_t> pos_host(batch, static_cast<int32_t>(past_len));
+            {
+                LLM_PROFILE_SCOPE("input_transfer");
+                pos = Tensor::from_host({static_cast<int64_t>(batch), 1}, pos_host, Device::Cuda);
+            }
+        } else {
+            std::vector<int32_t> ids_host(batch * static_cast<size_t>(S));
+            std::vector<int32_t> pos_host(batch * static_cast<size_t>(S));
+            for (size_t b = 0; b < batch; ++b) {
+                for (int64_t s = 0; s < S; ++s) {
+                    const size_t src = static_cast<size_t>(past_len + s);
+                    const size_t dst = b * static_cast<size_t>(S) + static_cast<size_t>(s);
+                    ids_host[dst] = sequences[b][src];
+                    pos_host[dst] = static_cast<int32_t>(past_len + s);
+                }
+            }
+
+            {
+                LLM_PROFILE_SCOPE("input_transfer");
+                ids = Tensor::from_host({static_cast<int64_t>(batch), S}, ids_host, Device::Cuda);
+                pos = Tensor::from_host({static_cast<int64_t>(batch), S}, pos_host, Device::Cuda);
+            }
+        }
+
+        auto logits = model.forward(ids, pos, cache ? &*cache : nullptr, /*last_token_only=*/true);
+        Tensor sampled = argmax_last_dim(logits);
+        const std::vector<int32_t> next = sampled.to_host<int32_t>();
+        if (next.size() != batch) {
+            throw std::runtime_error("argmax batch size mismatch");
+        }
+        if (std::find(next.begin(), next.end(), -1) != next.end()) {
+            throw std::runtime_error("non-finite logits");
+        }
+
+        for (size_t b = 0; b < batch; ++b) {
+            if (finished[b] != 0) {
+                sequences[b].push_back(eos_id);
+                continue;
+            }
+
+            const int32_t token = next[b];
+            outputs[b].push_back(token);
+            sequences[b].push_back(token);
+            if (on_token) {
+                on_token(b, token);
+            }
+            if (token == eos_id) {
+                finished[b] = 1;
+                ++num_finished;
+            }
+        }
+
+        if (num_finished == batch) {
+            break;
+        }
+        const bool reuse_ids = cache && num_finished == 0 && step + 1 < num_steps &&
+                               sampled.shape().size() == 2 &&
+                               sampled.size(0) == static_cast<int64_t>(batch) &&
+                               sampled.size(1) == 1;
+        if (reuse_ids) {
+            pending_ids = std::move(sampled);
+        }
+    }
+
+    return outputs;
 }
 
 std::vector<int32_t> generate_greedy(const Model& model, std::vector<int32_t> tokens,
@@ -44,73 +144,15 @@ std::vector<int32_t> generate_greedy(const Model& model, std::vector<int32_t> to
                                      const TokenCallback& on_token) {
     LLM_PROFILE_FUNCTION();
 
-    if (tokens.empty()) {
-        throw std::invalid_argument("empty prompt");
+    BatchTokenCallback callback;
+    if (on_token) {
+        callback = [&](size_t, int32_t token) { on_token(token); };
     }
 
-    const size_t max_seq_len = static_cast<size_t>(model.config().max_position_embeddings);
-
-    if (tokens.size() > max_seq_len) {
-        throw std::invalid_argument("invalid sequence length");
-    }
-
-    const size_t num_steps = std::min(config.max_new_tokens, max_seq_len - tokens.size());
-    if (num_steps == 0) {
-        return tokens;
-    }
-
-    const int32_t eos_id = config.eos_token_id.value_or(model.config().eos_token_id);
-
-    std::optional<KVCache> cache;
-    if (config.use_kv_cache) {
-        cache.emplace(model.make_kv_cache(static_cast<int64_t>(tokens.size() + num_steps)));
-    }
-
-    for (size_t step = 0; step < num_steps; ++step) {
-        LLM_PROFILE_SCOPE(step == 0 ? "prefill" : "decode_step");
-
-        Tensor ids;
-        Tensor pos;
-        {
-            LLM_PROFILE_SCOPE("input_transfer");
-
-            if (cache) {
-                const int64_t past_len = cache->length();
-                std::vector<int32_t> input(tokens.begin() + static_cast<std::ptrdiff_t>(past_len),
-                                           tokens.end());
-                const int64_t S = static_cast<int64_t>(input.size());
-
-                std::vector<int32_t> positions(input.size());
-                std::iota(positions.begin(), positions.end(), static_cast<int32_t>(past_len));
-
-                ids = Tensor::from_host({1, S}, input, Device::Cuda);
-                pos = Tensor::from_host({1, S}, positions, Device::Cuda);
-            } else {
-                const int64_t S = static_cast<int64_t>(tokens.size());
-                std::vector<int32_t> positions(tokens.size());
-                std::iota(positions.begin(), positions.end(), int32_t{0});
-
-                ids = Tensor::from_host({1, S}, tokens, Device::Cuda);
-                pos = Tensor::from_host({1, S}, positions, Device::Cuda);
-            }
-        }
-
-        auto logits = model.forward(ids, pos, cache ? &*cache : nullptr, /*last_token_only=*/true);
-
-        const int32_t next = greedy_next_token(logits);
-
-        tokens.push_back(next);
-
-        if (on_token) {
-            on_token(next);
-        }
-
-        if (next == eos_id) {
-            break;
-        }
-    }
-
-    return tokens;
+    TokenBatch prompts;
+    prompts.push_back(std::move(tokens));
+    TokenBatch outputs = generate_greedy_batch(model, std::move(prompts), config, callback);
+    return std::move(outputs[0]);
 }
 
 }  // namespace llm

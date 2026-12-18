@@ -36,11 +36,14 @@ Model::Model(ModelConfig config, Tensor embed_tokens, std::vector<TransformerBlo
     }
 }
 
-KVCache Model::make_kv_cache(int64_t capacity) const {
+KVCache Model::make_kv_cache(int64_t capacity, int64_t batch_size) const {
     if (capacity <= 0 || capacity > config_.max_position_embeddings) {
         throw std::invalid_argument("invalid KV cache capacity");
     }
-    return KVCache(config_, embed_tokens_.dtype(), capacity);
+    if (batch_size <= 0) {
+        throw std::invalid_argument("invalid KV cache batch size");
+    }
+    return KVCache(config_, embed_tokens_.dtype(), capacity, batch_size);
 }
 
 void Model::validate_kv_cache(const KVCache& cache) const {
@@ -53,7 +56,7 @@ void Model::validate_kv_cache(const KVCache& cache) const {
 
     const DType dtype = embed_tokens_.dtype();
     const std::vector<int64_t> shape = {
-        1,
+        cache.batch_size_,
         cache.capacity_,
         config_.num_key_value_heads,
         config_.head_dim,
@@ -97,8 +100,8 @@ Tensor Model::forward(const Tensor& input_ids, const Tensor& position_ids, KVCac
     }
 
     if (cache) {
-        if (input_ids.size(0) != 1 || S <= 0) {
-            throw std::invalid_argument("KV cache requires B=1 and S>0");
+        if (input_ids.size(0) != cache->batch_size_ || S <= 0) {
+            throw std::invalid_argument("KV cache batch mismatch");
         }
         if (S > cache->capacity_ - past_len) {
             throw std::invalid_argument("KV cache overflow");

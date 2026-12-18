@@ -30,6 +30,7 @@ add_executable(engine_tests
   test_weight_utils.cpp
   test_tokenizer.cpp
   test_generation.cpp
+  test_argmax.cpp
 )
 
 target_link_libraries(engine_tests PRIVATE

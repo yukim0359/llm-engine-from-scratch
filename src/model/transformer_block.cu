@@ -31,11 +31,19 @@ Tensor self_attention(const Tensor& x, const Tensor& position_ids, const Attenti
     k = rope(k, position_ids, config.rope_theta);
 
     if (cache != nullptr) {
-        cache->key.narrow(1, past_len, S).copy_(k);
-        cache->value.narrow(1, past_len, S).copy_(v);
+        append_kv_cache(*cache, k, v, past_len);
 
-        k = cache->key.narrow(1, 0, past_len + S);
-        v = cache->value.narrow(1, 0, past_len + S);
+        // First prefill attends the contiguous K/V just written. Later steps read
+        // the cache, whose sequence stride is the capacity. Chunked prefill (S>1)
+        // materializes that view; decode passes the strided cache into attention.
+        if (past_len > 0) {
+            k = cache->key.narrow(1, 0, past_len + S);
+            v = cache->value.narrow(1, 0, past_len + S);
+            if (S > 1) {
+                k = k.contiguous();
+                v = v.contiguous();
+            }
+        }
     }
 
     auto a = attention(q, k, v, /*causal=*/true);

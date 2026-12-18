@@ -57,6 +57,7 @@ add_library(engine
   src/ops/matmul.cu
   src/ops/causal_mask.cu
   src/ops/attention.cu
+  src/ops/argmax.cu
   src/ops/decode_attention.cu
   src/ops/flash_attention.cu
   src/model/transformer_block.cu
@@ -96,8 +97,14 @@ target_link_libraries(generate PRIVATE engine)
 add_executable(benchmark_generation benchmarks/benchmark_generation.cpp)
 target_link_libraries(benchmark_generation PRIVATE engine)
 
+add_executable(benchmark_batch_generation benchmarks/benchmark_batch_generation.cpp)
+target_link_libraries(benchmark_batch_generation PRIVATE engine)
+
 add_executable(profile_generation benchmarks/profile_generation.cpp)
 target_link_libraries(profile_generation PRIVATE engine)
+
+add_executable(profile_batch_generation benchmarks/profile_batch_generation.cpp)
+target_link_libraries(profile_batch_generation PRIVATE engine)
 
 include(CTest)
 if(BUILD_TESTING)

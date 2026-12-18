@@ -15,15 +15,20 @@ struct LayerKVCache {
     Tensor value;
 };
 
+// Copy contiguous k/v[B,S,Hkv,D] into cache[:, past_len, :, :].
+// Cache may be wider than S along the sequence axis. One 2D copy per tensor.
+void append_kv_cache(LayerKVCache& cache, const Tensor& k, const Tensor& v, int64_t past_len);
+
 class KVCache {
 public:
-    KVCache(const ModelConfig& config, DType dtype, int64_t capacity);
+    KVCache(const ModelConfig& config, DType dtype, int64_t capacity, int64_t batch_size = 1);
 
     KVCache(const KVCache&) = delete;
     KVCache& operator=(const KVCache&) = delete;
     KVCache(KVCache&&) noexcept = default;
     KVCache& operator=(KVCache&&) noexcept = default;
 
+    int64_t batch_size() const noexcept { return batch_size_; }
     int64_t length() const noexcept { return length_; }
     int64_t capacity() const noexcept { return capacity_; }
 
@@ -33,6 +38,7 @@ private:
     friend class Model;
 
     std::vector<LayerKVCache> layers_;
+    int64_t batch_size_ = 1;
     int64_t length_ = 0;
     int64_t capacity_ = 0;
 };

@@ -7,62 +7,6 @@
 #include "llm/runtime/generation.hpp"
 #include "test_model_utils.hpp"
 
-namespace {
-
-Tensor logits_from_host(int64_t S, int64_t V, const std::vector<float>& data) {
-    return Tensor::from_host({1, S, V}, data, Device::Cpu);
-}
-
-}  // namespace
-
-TEST(GenerationTest, GreedyNextToken) {
-    constexpr int64_t S = 2;
-    constexpr int64_t V = 4;
-    // Last position: values [0.1, 0.5, 2.0, 1.0] -> argmax 2
-    std::vector<float> data = {
-        9.f,  9.f,  9.f,  9.f,  // ignored
-        0.1f, 0.5f, 2.0f, 1.0f,
-    };
-    EXPECT_EQ(greedy_next_token(logits_from_host(S, V, data)), 2);
-}
-
-TEST(GenerationTest, CudaBF16Logits) {
-    auto logits = logits_from_host(2, 4,
-                                   {
-                                       9.f,
-                                       9.f,
-                                       9.f,
-                                       9.f,
-                                       0.1f,
-                                       0.5f,
-                                       2.f,
-                                       1.f,
-                                   })
-                      .to(Device::Cuda, DType::BF16);
-
-    EXPECT_EQ(greedy_next_token(logits), 2);
-}
-
-TEST(GenerationTest, IgnorePreviousLogits) {
-    constexpr int64_t S = 3;
-    constexpr int64_t V = 4;
-    // Position 0 has a huge peak at vocab 1; last position peaks at vocab 3.
-    std::vector<float> data = {
-        0.f, 100.f, 0.f, 0.f,  // pos 0
-        0.f, 50.f,  0.f, 0.f,  // pos 1
-        1.f, 2.f,   3.f, 4.f,  // pos 2 -> argmax 3
-    };
-    EXPECT_EQ(greedy_next_token(logits_from_host(S, V, data)), 3);
-}
-
-TEST(GenerationTest, TieBreaking) {
-    constexpr int64_t S = 1;
-    constexpr int64_t V = 5;
-    // Equal maxima at indices 1 and 3; std::max_element picks the first.
-    std::vector<float> data = {0.f, 7.f, 3.f, 7.f, 1.f};
-    EXPECT_EQ(greedy_next_token(logits_from_host(S, V, data)), 1);
-}
-
 TEST(GenerationTest, EOSStopping) {
     const auto cfg = tiny_config(/*layers=*/1);
     Model model = make_model<float>(cfg, /*seed=*/11);
@@ -110,6 +54,66 @@ TEST(GenerationTest, MaxSequenceLength) {
                                    .eos_token_id = -1,
                                });
     EXPECT_EQ(out.size(), 5u);
+}
+
+TEST(GenerationTest, BatchMatchesSingleRequests) {
+    const auto cfg = tiny_config(/*layers=*/1);
+    Model model = make_model<float>(cfg, /*seed=*/51);
+    const TokenBatch prompts = {{1, 2, 3}, {4, 5, 6}, {7, 8, 9}};
+    GenerationConfig config{
+        .max_new_tokens = 4,
+        .eos_token_id = -1,
+        .use_kv_cache = true,
+    };
+    const TokenBatch batched = generate_greedy_batch(model, prompts, config);
+    ASSERT_EQ(batched.size(), prompts.size());
+    for (size_t i = 0; i < prompts.size(); ++i) {
+        EXPECT_EQ(batched[i], generate_greedy(model, prompts[i], config));
+    }
+
+    config.use_kv_cache = false;
+    const TokenBatch uncached = generate_greedy_batch(model, prompts, config);
+    for (size_t i = 0; i < prompts.size(); ++i) {
+        EXPECT_EQ(uncached[i], generate_greedy(model, prompts[i], config));
+    }
+}
+
+TEST(GenerationTest, DifferentEosTimes) {
+    const auto cfg = tiny_config(/*layers=*/1);
+    Model model = make_model<float>(cfg, /*seed=*/63);
+    const TokenBatch prompts = {{1, 2, 3}, {8, 7, 6}};
+    GenerationConfig probe{
+        .max_new_tokens = 1,
+        .eos_token_id = -1,
+        .use_kv_cache = true,
+    };
+    const int32_t eos = generate_greedy(model, prompts[0], probe).back();
+
+    GenerationConfig config{
+        .max_new_tokens = 5,
+        .eos_token_id = eos,
+        .use_kv_cache = true,
+    };
+    std::vector<int> callbacks(prompts.size(), 0);
+    const TokenBatch batched =
+        generate_greedy_batch(model, prompts, config,
+                              [&](size_t index, int32_t) { ++callbacks[static_cast<int>(index)]; });
+
+    ASSERT_EQ(batched.size(), 2u);
+    for (size_t i = 0; i < prompts.size(); ++i) {
+        const auto single = generate_greedy(model, prompts[i], config);
+        EXPECT_EQ(batched[i], single);
+        EXPECT_EQ(callbacks[static_cast<int>(i)],
+                  static_cast<int>(single.size() - prompts[i].size()));
+    }
+    EXPECT_EQ(batched[0].back(), eos);
+}
+
+TEST(GenerationTest, UnequalPromptLengths) {
+    const auto cfg = tiny_config(/*layers=*/1);
+    Model model = make_model<float>(cfg, /*seed=*/65);
+    EXPECT_THROW(generate_greedy_batch(model, {{1, 2}, {3}}), std::invalid_argument);
+    EXPECT_THROW(generate_greedy_batch(model, {}), std::invalid_argument);
 }
 
 TEST(GenerationTest, EmptyPrompt) {

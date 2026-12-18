@@ -6,8 +6,8 @@
 
 namespace llm {
 
-// Fused decode attention (attention() fast path) supports seq_len up to this value.
-inline constexpr int64_t kFusedDecodeAttentionMaxSeqLen = 32768;
+// Decode attention (attention() fast path) supports seq_len up to this value.
+inline constexpr int64_t kDecodeAttentionMaxSeqLen = 32768;
 
 // y = x @ W^T (+ b). weight is [N, K] (PyTorch nn.Linear). nullptr bias skips the add.
 // FP32 / FP16 / BF16; cuBLASLt matmul with FP32 accumulate; bias fused via EPILOGUE_BIAS.
@@ -46,11 +46,18 @@ Tensor matmul(const Tensor& a, const Tensor& b, bool transpose_a = false, bool t
 void causal_mask_(Tensor& scores, int64_t query_start);
 
 // Multi-head / GQA / MQA attention. q[B,Sq,Hq,D], k/v[B,Sk,Hkv,D] -> [B,Sq,Hq,D].
-// Decode (B==1, Sq==1) uses fused/FlashDecoding; Prefill FP16/BF16 D=64/128 uses FlashAttention.
+// Decode (Sq==1) uses decode attention; long sequences split KV. Prefill FP16/BF16 D=64/128 uses
+// FlashAttention. Decode accepts a batch gap on K/V when [Sk,Hkv,D] itself is packed.
 Tensor attention(const Tensor& q, const Tensor& k, const Tensor& v, bool causal = true);
 
-// Fused decode attention (B==1, Sq==1). KV layout [B,T,Hkv,D]; otherwise throws.
-Tensor fused_decode_attention(const Tensor& q, const Tensor& k, const Tensor& v);
+// Decode attention (Sq==1, B>=1). Q is contiguous. K/V [S,H,D] must be packed;
+// their batch stride may be wider.
+Tensor decode_attention(const Tensor& q, const Tensor& k, const Tensor& v);
+
+// Argmax over the last dimension. Ties keep the smaller index.
+// A non-finite value in a row yields -1.
+// x[..., V] -> x shape without V, INT32.
+Tensor argmax_last_dim(const Tensor& x);
 
 // Prefill FlashAttention (WMMA + online softmax). FP16/BF16 and D=64/128 only.
 Tensor flash_attention(const Tensor& q, const Tensor& k, const Tensor& v, bool causal = true);

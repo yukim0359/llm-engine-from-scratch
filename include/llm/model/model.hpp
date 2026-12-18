@@ -45,7 +45,9 @@ struct TransformerBlockWeights {
 
 // Pre-Norm Llama-style block: Attention + residual, then SwiGLU MLP + residual.
 // x[B,S,C], position_ids[B,S] -> [B,S,C].
-// Optional LayerKVCache writes RoPE'd K/V at past_len and reads [0, past_len+S).
+// Optional LayerKVCache writes RoPE'd K/V at past_len.
+// The first prefill (past_len==0) attends the contiguous projection.
+// Later steps read cache[:, 0, past_len+S). S>1 materializes that view.
 // Requires pre-validated model config and block weights.
 Tensor transformer_block(const Tensor& x, const Tensor& position_ids,
                          const TransformerBlockWeights& w, const ModelConfig& config,
@@ -58,7 +60,7 @@ public:
 
     const ModelConfig& config() const noexcept { return config_; }
 
-    KVCache make_kv_cache(int64_t capacity) const;
+    KVCache make_kv_cache(int64_t capacity, int64_t batch_size = 1) const;
 
     // input_ids[B,S] INT32, position_ids[B,S] INT32 -> logits[B,S,vocab]
     // last_token_only: final RMSNorm/LM Head on the last position only -> [B,1,vocab]

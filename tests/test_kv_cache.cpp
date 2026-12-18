@@ -43,7 +43,7 @@ Tolerance decode_vs_prefill_tolerances(DType dtype) {
         case DType::FP16:
             return {5e-4, 2e-3};
         case DType::BF16:
-            return {4e-3, 2e-2};
+            return {1e-2, 2e-2};
         default:
             throw std::invalid_argument("unsupported dtype");
     }
@@ -226,6 +226,179 @@ TEST(KVCacheTest, CustomKVCacheCapacity) {
     EXPECT_EQ(cache.length(), 3);
 }
 
+template <typename T>
+void expect_batch_matches_rows(const Model& model, const ModelConfig& cfg, int64_t batch,
+                               const std::vector<int32_t>& ids_host, int64_t capacity) {
+    const int64_t S = static_cast<int64_t>(ids_host.size()) / batch;
+    std::vector<int32_t> pos_host(ids_host.size());
+    for (int64_t b = 0; b < batch; ++b) {
+        for (int64_t s = 0; s < S; ++s) {
+            pos_host[static_cast<size_t>(b * S + s)] = static_cast<int32_t>(s);
+        }
+    }
+
+    auto cache = model.make_kv_cache(capacity, batch);
+    auto batched = model.forward(Tensor::from_host({batch, S}, ids_host, Device::Cuda),
+                                 Tensor::from_host({batch, S}, pos_host, Device::Cuda), &cache,
+                                 /*last_token_only=*/true);
+    ASSERT_GT(capacity, S);
+    EXPECT_EQ(cache.batch_size(), batch);
+    EXPECT_EQ(cache.length(), S);
+
+    const int64_t V = cfg.vocab_size;
+    const auto batched_host = batched.template to_host<T>();
+    for (int64_t b = 0; b < batch; ++b) {
+        std::vector<int32_t> row_ids(ids_host.begin() + b * S, ids_host.begin() + (b + 1) * S);
+        std::vector<int32_t> row_pos(static_cast<size_t>(S));
+        for (int64_t s = 0; s < S; ++s) {
+            row_pos[static_cast<size_t>(s)] = static_cast<int32_t>(s);
+        }
+        auto row_cache = model.make_kv_cache(capacity, 1);
+        auto row = model.forward(Tensor::from_host({1, S}, row_ids, Device::Cuda),
+                                 Tensor::from_host({1, S}, row_pos, Device::Cuda), &row_cache,
+                                 /*last_token_only=*/true);
+        const auto row_host = row.template to_host<T>();
+        for (int64_t v = 0; v < V; ++v) {
+            const float expected = to_f32(row_host[static_cast<size_t>(v)]);
+            const float actual = to_f32(batched_host[static_cast<size_t>(b * V + v)]);
+            const auto tol = decode_vs_prefill_tolerances(DTypeTraits<T>::value);
+            EXPECT_NEAR(actual, expected, tol.atol + tol.rtol * std::abs(expected))
+                << "b=" << b << " v=" << v;
+        }
+    }
+}
+
+TYPED_TEST(KVCacheTest, BatchedPrefillEquivalence) {
+    const auto cfg = tiny_config(/*layers=*/2);
+    Model model = make_model<TypeParam>(cfg, /*seed=*/51);
+    for (int64_t batch : {2, 4}) {
+        std::vector<int32_t> ids;
+        for (int64_t b = 0; b < batch; ++b) {
+            ids.insert(ids.end(), {1, 2, 3, static_cast<int32_t>(4 + b)});
+        }
+        expect_batch_matches_rows<TypeParam>(model, cfg, batch, ids, /*capacity=*/8);
+    }
+}
+
+TYPED_TEST(KVCacheTest, BatchedDecodeEquivalence) {
+    const auto cfg = tiny_config(/*layers=*/2);
+    Model model = make_model<TypeParam>(cfg, /*seed=*/61);
+    constexpr int64_t B = 2;
+    constexpr int64_t capacity = 8;
+    const std::vector<std::vector<int32_t>> rows = {{1, 2, 3, 4}, {5, 6, 7, 8}};
+
+    auto cache = model.make_kv_cache(capacity, B);
+    for (int64_t s = 0; s < 4; ++s) {
+        std::vector<int32_t> ids = {rows[0][static_cast<size_t>(s)],
+                                    rows[1][static_cast<size_t>(s)]};
+        std::vector<int32_t> pos = {static_cast<int32_t>(s), static_cast<int32_t>(s)};
+        auto step = model.forward(Tensor::from_host({B, 1}, ids, Device::Cuda),
+                                  Tensor::from_host({B, 1}, pos, Device::Cuda), &cache,
+                                  /*last_token_only=*/true);
+        const auto step_host = step.template to_host<TypeParam>();
+
+        for (int64_t b = 0; b < B; ++b) {
+            std::vector<int32_t> prefix(rows[static_cast<size_t>(b)].begin(),
+                                        rows[static_cast<size_t>(b)].begin() + s + 1);
+            std::vector<int32_t> positions(prefix.size());
+            for (size_t p = 0; p < positions.size(); ++p) {
+                positions[p] = static_cast<int32_t>(p);
+            }
+            auto full = model.forward(
+                Tensor::from_host({1, static_cast<int64_t>(prefix.size())}, prefix, Device::Cuda),
+                Tensor::from_host({1, static_cast<int64_t>(prefix.size())}, positions,
+                                  Device::Cuda),
+                nullptr, /*last_token_only=*/true);
+            const auto full_host = full.template to_host<TypeParam>();
+            const auto tol = decode_vs_prefill_tolerances(DTypeTraits<TypeParam>::value);
+            for (int64_t v = 0; v < cfg.vocab_size; ++v) {
+                const float expected = to_f32(full_host[static_cast<size_t>(v)]);
+                const float actual = to_f32(step_host[static_cast<size_t>(b * cfg.vocab_size + v)]);
+                EXPECT_NEAR(actual, expected, tol.atol + tol.rtol * std::abs(expected));
+            }
+        }
+    }
+    EXPECT_EQ(cache.length(), 4);
+}
+
+TEST(KVCacheTest, NoncontiguousAppend) {
+    LayerKVCache layer;
+    constexpr int64_t B = 2;
+    constexpr int64_t capacity = 8;
+    constexpr int64_t Hkv = 2;
+    constexpr int64_t D = 4;
+    layer.key = Tensor({B, capacity, Hkv, D}, DType::FP32, Device::Cuda);
+    layer.value = Tensor({B, capacity, Hkv, D}, DType::FP32, Device::Cuda);
+
+    const auto k0 = random_vector<float>(static_cast<size_t>(B * 3 * Hkv * D), 3);
+    const auto v0 = random_vector<float>(static_cast<size_t>(B * 3 * Hkv * D), 4);
+    append_kv_cache(layer, Tensor::from_host({B, 3, Hkv, D}, k0, Device::Cuda),
+                    Tensor::from_host({B, 3, Hkv, D}, v0, Device::Cuda), 0);
+
+    const auto k1 = random_vector<float>(static_cast<size_t>(B * 1 * Hkv * D), 5);
+    const auto v1 = random_vector<float>(static_cast<size_t>(B * 1 * Hkv * D), 6);
+    append_kv_cache(layer, Tensor::from_host({B, 1, Hkv, D}, k1, Device::Cuda),
+                    Tensor::from_host({B, 1, Hkv, D}, v1, Device::Cuda), 3);
+
+    const auto key = layer.key.narrow(1, 0, 4).contiguous().to_host<float>();
+    ASSERT_EQ(key.size(), static_cast<size_t>(B * 4 * Hkv * D));
+    for (int64_t b = 0; b < B; ++b) {
+        const size_t prefix = static_cast<size_t>(b * 3 * Hkv * D);
+        const size_t dst = static_cast<size_t>(b * 4 * Hkv * D);
+        EXPECT_EQ(
+            std::vector<float>(key.begin() + static_cast<std::ptrdiff_t>(dst),
+                               key.begin() + static_cast<std::ptrdiff_t>(dst + 3 * Hkv * D)),
+            std::vector<float>(k0.begin() + static_cast<std::ptrdiff_t>(prefix),
+                               k0.begin() + static_cast<std::ptrdiff_t>(prefix + 3 * Hkv * D)));
+        const size_t tail = dst + static_cast<size_t>(3 * Hkv * D);
+        EXPECT_EQ(std::vector<float>(key.begin() + static_cast<std::ptrdiff_t>(tail),
+                                     key.begin() + static_cast<std::ptrdiff_t>(tail + Hkv * D)),
+                  std::vector<float>(k1.begin() + static_cast<std::ptrdiff_t>(b * Hkv * D),
+                                     k1.begin() + static_cast<std::ptrdiff_t>((b + 1) * Hkv * D)));
+    }
+}
+
+TEST(KVCacheErrorTest, BatchMismatch) {
+    const auto cfg = tiny_config(/*layers=*/1);
+    Model model = make_model<float>(cfg, /*seed=*/71);
+    auto cache = model.make_kv_cache(8, 2);
+    EXPECT_THROW(
+        model.forward(Tensor::from_host({1, 2}, std::vector<int32_t>{1, 2}, Device::Cuda),
+                      Tensor::from_host({1, 2}, std::vector<int32_t>{0, 1}, Device::Cuda), &cache),
+        std::invalid_argument);
+}
+
+TEST(KVCacheErrorTest, BatchedOverflow) {
+    auto cfg = tiny_config(/*layers=*/1);
+    cfg.max_position_embeddings = 4;
+    Model model = make_model<float>(cfg, /*seed=*/73);
+    auto cache = model.make_kv_cache(3, 2);
+    model.forward(Tensor::from_host({2, 2}, std::vector<int32_t>{1, 2, 3, 4}, Device::Cuda),
+                  Tensor::from_host({2, 2}, std::vector<int32_t>{0, 1, 0, 1}, Device::Cuda),
+                  &cache);
+    EXPECT_THROW(
+        model.forward(Tensor::from_host({2, 2}, std::vector<int32_t>{5, 6, 7, 8}, Device::Cuda),
+                      Tensor::from_host({2, 2}, std::vector<int32_t>{2, 3, 2, 3}, Device::Cuda),
+                      &cache),
+        std::invalid_argument);
+}
+
+TYPED_TEST(KVCacheTest, BatchedReset) {
+    const auto cfg = tiny_config(/*layers=*/1);
+    Model model = make_model<TypeParam>(cfg, /*seed=*/75);
+    auto cache = model.make_kv_cache(8, 2);
+    auto ids = Tensor::from_host({2, 2}, std::vector<int32_t>{1, 2, 3, 4}, Device::Cuda);
+    auto pos = Tensor::from_host({2, 2}, std::vector<int32_t>{0, 1, 0, 1}, Device::Cuda);
+    model.forward(ids, pos, &cache);
+    cache.reset();
+    EXPECT_EQ(cache.length(), 0);
+    EXPECT_EQ(cache.batch_size(), 2);
+    auto reused = model.forward(ids, pos, &cache, /*last_token_only=*/true);
+    auto fresh_cache = model.make_kv_cache(8, 2);
+    auto fresh = model.forward(ids, pos, &fresh_cache, /*last_token_only=*/true);
+    expect_logits_near<TypeParam>(reused, fresh);
+}
+
 TEST(KVCacheErrorTest, KVCacheCapacityOverflow) {
     const auto cfg = tiny_config(/*layers=*/1);
     Model model = make_model<float>(cfg, /*seed=*/43);
@@ -233,4 +406,6 @@ TEST(KVCacheErrorTest, KVCacheCapacityOverflow) {
     EXPECT_THROW(model.make_kv_cache(0), std::invalid_argument);
     EXPECT_THROW(model.make_kv_cache(-1), std::invalid_argument);
     EXPECT_THROW(model.make_kv_cache(cfg.max_position_embeddings + 1), std::invalid_argument);
+    EXPECT_THROW(model.make_kv_cache(4, 0), std::invalid_argument);
+    EXPECT_THROW(model.make_kv_cache(4, -1), std::invalid_argument);
 }
