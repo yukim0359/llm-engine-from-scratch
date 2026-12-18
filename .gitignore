@@ -12,3 +12,4 @@ models/
 .venv/
 logits.bin
 results/
+third_party/
