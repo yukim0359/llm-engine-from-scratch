@@ -37,6 +37,20 @@ TEST(ArgmaxTest, TieKeepsSmallerIndex) {
     EXPECT_EQ(argmax_last_dim(x).to_host<int32_t>(), (std::vector<int32_t>{1, 0}));
 }
 
+TEST(ArgmaxTest, SplitVocab) {
+    constexpr int64_t V = 3000;
+    constexpr int64_t rows = 3;
+    std::vector<float> host(static_cast<size_t>(rows * V), 0.f);
+    host[10] = 5.f;
+    host[1500] = 5.f;
+    host[static_cast<size_t>(V + 2500)] = 9.f;
+    host[static_cast<size_t>(2 * V)] = 4.f;
+    host[static_cast<size_t>(2 * V + 2500)] = std::numeric_limits<float>::quiet_NaN();
+
+    Tensor x = Tensor::from_host({rows, V}, host, Device::Cuda);
+    EXPECT_EQ(argmax_last_dim(x).to_host<int32_t>(), (std::vector<int32_t>{10, 2500, -1}));
+}
+
 TEST(ArgmaxTest, NonFiniteIndex) {
     const std::vector<float> host = {
         1.f, std::numeric_limits<float>::quiet_NaN(), 3.f, 0.f, 2.f, 5.f,

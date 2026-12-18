@@ -58,6 +58,7 @@ Tensor decode_attention(const Tensor& q, const Tensor& k, const Tensor& v);
 
 // Argmax over the last dimension. Ties keep the smaller index.
 // A non-finite value in a row yields -1.
+// A short row count splits the vocabulary across CTAs.
 // x[..., V] -> x shape without V, INT32.
 Tensor argmax_last_dim(const Tensor& x);
 
