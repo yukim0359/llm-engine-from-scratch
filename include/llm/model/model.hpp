@@ -2,12 +2,20 @@
 
 #include <cstdint>
 #include <optional>
+#include <variant>
 #include <vector>
 
 #include "llm/core/tensor.hpp"
 #include "llm/model/kv_cache.hpp"
 
 namespace llm {
+
+struct MoEConfig {
+    int64_t num_experts = 0;
+    int64_t num_experts_per_tok = 0;
+    int64_t intermediate_size = 0;
+    bool norm_topk_prob = false;
+};
 
 struct ModelConfig {
     int64_t vocab_size = 0;
@@ -28,6 +36,9 @@ struct ModelConfig {
 
     // Qwen3 normalizes each Q and K head before RoPE.
     bool qk_norm = false;
+
+    // Set for an all-MoE model. Dense models leave this empty.
+    std::optional<MoEConfig> moe;
 };
 
 struct QKNormWeights {
@@ -43,7 +54,13 @@ struct AttentionWeights {
 
 struct MLPWeights {
     Tensor gate_up_proj;  // [2I, C]
-    Tensor down_proj;
+    Tensor down_proj;     // [C, I]
+};
+
+struct MoEWeights {
+    Tensor router;        // [E, C]
+    Tensor gate_up_proj;  // [E, 2I, C]
+    Tensor down_proj;     // [E, C, I]
 };
 
 struct TransformerBlockWeights {
@@ -51,10 +68,13 @@ struct TransformerBlockWeights {
     AttentionWeights attention;
 
     Tensor post_attention_layernorm;
-    MLPWeights mlp;
+    std::variant<MLPWeights, MoEWeights> mlp;
 };
 
-// Pre-Norm Llama-style block: Attention + residual, then SwiGLU MLP + residual.
+// x[B,S,C] -> [B,S,C]. Router, expert SwiGLU, and the weighted sum stay on device.
+Tensor moe(const Tensor& x, const MoEWeights& w, const MoEConfig& config);
+
+// Pre-Norm Llama-style block: Attention + residual, then SwiGLU MLP or MoE + residual.
 // x[B,S,C], position_ids[B,S] -> [B,S,C].
 // Optional LayerKVCache writes RoPE'd K/V at past_len.
 // The first prefill (past_len==0) attends the contiguous projection.

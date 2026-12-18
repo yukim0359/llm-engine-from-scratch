@@ -18,6 +18,8 @@ inline cudaDataType_t to_cuda_dtype(DType dtype) {
             return CUDA_R_16BF;
         case DType::INT32:
             return CUDA_R_32I;
+        case DType::INT64:
+            return CUDA_R_64I;
     }
     throw std::invalid_argument("unsupported dtype");
 }

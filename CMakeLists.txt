@@ -60,9 +60,13 @@ add_library(engine
   src/ops/causal_mask.cu
   src/ops/attention.cu
   src/ops/argmax.cu
+  src/ops/moe_route.cu
+  src/ops/indexed_linear.cu
+  src/ops/moe_combine.cu
   src/ops/decode_attention.cu
   src/ops/flash_attention.cu
   src/model/transformer_block.cu
+  src/model/moe.cu
   src/model/model.cu
   src/model/kv_cache.cpp
   src/model/config_loader.cpp

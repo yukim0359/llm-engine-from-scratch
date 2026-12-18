@@ -61,6 +61,26 @@ Tensor decode_attention(const Tensor& q, const Tensor& k, const Tensor& v);
 // x[..., V] -> x shape without V, INT32.
 Tensor argmax_last_dim(const Tensor& x);
 
+// Top-k expert ids and routing weights for logits[M, E].
+// Ties keep the smaller expert index. A non-finite logit returns ids 0..K-1 and NaN weights.
+// normalize softmaxes the selected logits only. Otherwise each weight is that
+// expert's probability under the full softmax.
+struct RoutingResult {
+    Tensor expert_ids;  // [M, K], INT32
+    Tensor weights;     // [M, K]
+};
+RoutingResult moe_route(const Tensor& logits, int64_t top_k, bool normalize);
+
+// Selects a weight matrix for each assignment.
+// x[M, C] or x[M, K, C], weights[E, N, C], indices[M, K] INT32 -> [M, K, N].
+// Rank-2 x is broadcast across K.
+// All expert indices must be in [0, E). Index bounds are not checked.
+Tensor indexed_linear(const Tensor& x, const Tensor& weights, const Tensor& indices);
+
+// y[m] = sum_k weights[m, k] * expert_out[m, k]. FP32 accumulate.
+// expert_out[M, K, C], weights[M, K] -> [M, C].
+Tensor moe_combine(const Tensor& expert_out, const Tensor& weights);
+
 // Prefill FlashAttention (WMMA + online softmax). FP16/BF16 and D=64/128 only.
 Tensor flash_attention(const Tensor& q, const Tensor& k, const Tensor& v, bool causal = true);
 

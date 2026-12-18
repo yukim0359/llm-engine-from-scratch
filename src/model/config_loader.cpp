@@ -6,9 +6,9 @@
 #include <limits>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
-#include <vector>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "llm/model/json_utils.hpp"
 #include "llm/model/model_checks.hpp"
@@ -17,17 +17,51 @@ namespace llm {
 
 namespace {
 
+enum class MLPType {
+    Dense,
+    MoE,
+};
+
 struct ModelSpec {
     std::string_view model_type;
     std::string_view architecture;
     bool qk_norm;
+    MLPType mlp_type;
 };
 
 constexpr ModelSpec kModelSpecs[] = {
-    {"llama", "LlamaForCausalLM", false},
-    {"mistral", "MistralForCausalLM", false},
-    {"qwen3", "Qwen3ForCausalLM", true},
+    {"llama", "LlamaForCausalLM", false, MLPType::Dense},
+    {"mistral", "MistralForCausalLM", false, MLPType::Dense},
+    {"qwen3", "Qwen3ForCausalLM", true, MLPType::Dense},
+    {"qwen3_moe", "Qwen3MoeForCausalLM", true, MLPType::MoE},
 };
+
+MoEConfig parse_moe_config(const nlohmann::json& j) {
+    if (j.value("decoder_sparse_step", static_cast<int64_t>(1)) != 1) {
+        throw std::invalid_argument("decoder_sparse_step must be 1");
+    }
+    if (j.contains("mlp_only_layers")) {
+        const auto& layers = j.at("mlp_only_layers");
+        if (!layers.is_array() || !layers.empty()) {
+            throw std::invalid_argument("mlp_only_layers must be empty");
+        }
+    }
+    if (j.contains("shared_expert_intermediate_size") &&
+        !j.at("shared_expert_intermediate_size").is_null() &&
+        parse_nonnegative_int64(j.at("shared_expert_intermediate_size")) != 0) {
+        throw std::invalid_argument("shared expert is not supported");
+    }
+    if (!j.contains("norm_topk_prob") || !j.at("norm_topk_prob").is_boolean()) {
+        throw std::invalid_argument("norm_topk_prob must be a boolean");
+    }
+
+    MoEConfig moe;
+    moe.num_experts = parse_nonnegative_int64(j.at("num_experts"));
+    moe.num_experts_per_tok = parse_nonnegative_int64(j.at("num_experts_per_tok"));
+    moe.intermediate_size = parse_nonnegative_int64(j.at("moe_intermediate_size"));
+    moe.norm_topk_prob = j.at("norm_topk_prob").get<bool>();
+    return moe;
+}
 
 int32_t parse_token_id(const nlohmann::json& value) {
     const int64_t id = parse_nonnegative_int64(value);
@@ -124,6 +158,9 @@ CheckpointConfig load_config(const std::filesystem::path& path) {
         c.head_dim = c.hidden_size / c.num_attention_heads;
     }
     c.qk_norm = it->qk_norm;
+    if (it->mlp_type == MLPType::MoE) {
+        c.moe = parse_moe_config(j);
+    }
     c.rms_norm_eps = j.at("rms_norm_eps").get<float>();
     c.rope_theta = j.value("rope_theta", 10000.f);
     c.bos_token_id = j.value("bos_token_id", -1);

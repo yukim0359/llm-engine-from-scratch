@@ -1,7 +1,6 @@
-#include <limits>
 #include <stdexcept>
-#include <string>
 
+#include "llm/core/checked_cast.hpp"
 #include "llm/core/cuda_check.hpp"
 #include "llm/core/cuda_context.hpp"
 #include "llm/core/cuda_dtype.hpp"
@@ -12,13 +11,6 @@
 namespace llm {
 
 namespace {
-
-int checked_int(int64_t value, const char* name) {
-    if (value < 0 || value > std::numeric_limits<int>::max()) {
-        throw std::invalid_argument(std::string(name) + " does not fit in int");
-    }
-    return static_cast<int>(value);
-}
 
 struct LtMatmulGuard {
     LtMatmulGuard() = default;
@@ -121,11 +113,7 @@ Tensor linear(const Tensor& x, const Tensor& weight, const Tensor* bias) {
     }
 
     const size_t rows = x.numel() / static_cast<size_t>(K64);
-    if (rows > static_cast<size_t>(std::numeric_limits<int>::max())) {
-        throw std::overflow_error("M does not fit in int");
-    }
-
-    const int M = static_cast<int>(rows);
+    const int M = checked_int(rows, "M");
     const int K = checked_int(K64, "K");
     const int N = checked_int(N64, "N");
 

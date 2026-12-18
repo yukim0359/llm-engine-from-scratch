@@ -55,7 +55,7 @@ Tensor self_attention(const Tensor& x, const Tensor& position_ids, const Attenti
     return linear(a, w.o_proj);
 }
 
-Tensor mlp(const Tensor& x, const MLPWeights& w) {
+Tensor dense_mlp(const Tensor& x, const MLPWeights& w) {
     LLM_PROFILE_FUNCTION();
 
     auto gate_up = linear(x, w.gate_up_proj);
@@ -104,7 +104,14 @@ Tensor transformer_block(const Tensor& x, const Tensor& position_ids,
     auto h = rmsnorm(x, w.input_layernorm, config.rms_norm_eps);
     auto attn = self_attention(h, position_ids, w.attention, config, cache, past_len);
     auto [r, h_mlp] = add_rmsnorm(x, attn, w.post_attention_layernorm, config.rms_norm_eps);
-    return add(r, mlp(h_mlp, w.mlp));
+
+    if (const auto* dense = std::get_if<MLPWeights>(&w.mlp)) {
+        return add(r, dense_mlp(h_mlp, *dense));
+    }
+    if (!config.moe) {
+        throw std::invalid_argument("moe config is required");
+    }
+    return add(r, moe(h_mlp, std::get<MoEWeights>(w.mlp), *config.moe));
 }
 
 }  // namespace llm

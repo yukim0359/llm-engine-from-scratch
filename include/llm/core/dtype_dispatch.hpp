@@ -35,6 +35,8 @@ auto dispatch_dtype(DType dtype, F&& f) {
             return f.template operator()<__nv_bfloat16>();
         case DType::INT32:
             return f.template operator()<int32_t>();
+        case DType::INT64:
+            return f.template operator()<int64_t>();
         default:
             throw std::invalid_argument("unsupported dtype");
     }

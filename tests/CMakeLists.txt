@@ -31,6 +31,10 @@ add_executable(engine_tests
   test_tokenizer.cpp
   test_generation.cpp
   test_argmax.cpp
+  test_moe_route.cpp
+  test_indexed_linear.cpp
+  test_moe_combine.cpp
+  test_moe.cpp
 )
 
 target_link_libraries(engine_tests PRIVATE

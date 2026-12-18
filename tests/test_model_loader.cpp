@@ -24,7 +24,7 @@ using test_st::HostTensor;
 using test_st::write_safetensors_at;
 
 nlohmann::json config_to_json(const ModelConfig& c, bool tie_word_embeddings) {
-    return {
+    nlohmann::json j = {
         {"model_type", c.qk_norm ? "qwen3" : "llama"},
         {"hidden_act", "silu"},
         {"vocab_size", c.vocab_size},
@@ -43,6 +43,17 @@ nlohmann::json config_to_json(const ModelConfig& c, bool tie_word_embeddings) {
         {"mlp_bias", false},
         {"tie_word_embeddings", tie_word_embeddings},
     };
+    if (c.moe) {
+        j["model_type"] = "qwen3_moe";
+        j["architectures"] = {"Qwen3MoeForCausalLM"};
+        j["num_experts"] = c.moe->num_experts;
+        j["num_experts_per_tok"] = c.moe->num_experts_per_tok;
+        j["moe_intermediate_size"] = c.moe->intermediate_size;
+        j["norm_topk_prob"] = c.moe->norm_topk_prob;
+        j["decoder_sparse_step"] = 1;
+        j["mlp_only_layers"] = nlohmann::json::array();
+    }
+    return j;
 }
 
 void write_config_json(const fs::path& path, const ModelConfig& c, bool tie_word_embeddings) {
@@ -82,13 +93,32 @@ std::vector<HostTensor> weights_to_host_tensors(const ModelConfig& c, const Mode
             host_tensor_from_cuda<float>(p + "self_attn.o_proj.weight", layer.attention.o_proj));
         tensors.push_back(host_tensor_from_cuda<float>(p + "post_attention_layernorm.weight",
                                                        layer.post_attention_layernorm));
-        const int64_t I = c.intermediate_size;
-        tensors.push_back(host_tensor_from_cuda<float>(p + "mlp.gate_proj.weight",
-                                                       layer.mlp.gate_up_proj.narrow(0, 0, I)));
-        tensors.push_back(host_tensor_from_cuda<float>(p + "mlp.up_proj.weight",
-                                                       layer.mlp.gate_up_proj.narrow(0, I, I)));
-        tensors.push_back(
-            host_tensor_from_cuda<float>(p + "mlp.down_proj.weight", layer.mlp.down_proj));
+        if (c.moe) {
+            const auto& moe = std::get<MoEWeights>(layer.mlp);
+            const int64_t C = c.hidden_size;
+            const int64_t E = c.moe->num_experts;
+            const int64_t I = c.moe->intermediate_size;
+            tensors.push_back(host_tensor_from_cuda<float>(p + "mlp.gate.weight", moe.router));
+            for (int64_t e = 0; e < E; ++e) {
+                const std::string expert = p + "mlp.experts." + std::to_string(e) + ".";
+                const Tensor gate_up = moe.gate_up_proj.narrow(0, e, 1).view({2 * I, C});
+                tensors.push_back(host_tensor_from_cuda<float>(expert + "gate_proj.weight",
+                                                               gate_up.narrow(0, 0, I)));
+                tensors.push_back(host_tensor_from_cuda<float>(expert + "up_proj.weight",
+                                                               gate_up.narrow(0, I, I)));
+                tensors.push_back(host_tensor_from_cuda<float>(
+                    expert + "down_proj.weight", moe.down_proj.narrow(0, e, 1).view({C, I})));
+            }
+        } else {
+            const auto& mlp = std::get<MLPWeights>(layer.mlp);
+            const int64_t I = c.intermediate_size;
+            tensors.push_back(host_tensor_from_cuda<float>(p + "mlp.gate_proj.weight",
+                                                           mlp.gate_up_proj.narrow(0, 0, I)));
+            tensors.push_back(host_tensor_from_cuda<float>(p + "mlp.up_proj.weight",
+                                                           mlp.gate_up_proj.narrow(0, I, I)));
+            tensors.push_back(
+                host_tensor_from_cuda<float>(p + "mlp.down_proj.weight", mlp.down_proj));
+        }
     }
 
     tensors.push_back(host_tensor_from_cuda<float>("model.norm.weight", w.norm));
@@ -228,5 +258,21 @@ TEST(ModelLoaderTest, InvalidWeightShape) {
     write_safetensors_at(dir / "model.safetensors", tensors);
 
     EXPECT_THROW(load_model(dir), std::invalid_argument);
+    fs::remove_all(dir);
+}
+
+TEST(ModelLoaderTest, MoeWeights) {
+    auto cfg = tiny_config(/*layers=*/1);
+    cfg.qk_norm = true;
+    cfg.moe = MoEConfig{2, 1, 4, true};
+    const ModelWeights weights = make_model_weights<float>(cfg, /*seed=*/9);
+    const fs::path dir = write_checkpoint("model_loader_moe", cfg, weights, /*tie=*/false);
+
+    Model direct(cfg, weights.embed_tokens, weights.layers, weights.norm, weights.lm_head);
+    Model loaded = load_model(dir);
+
+    auto ids = Tensor::from_host({1, 3}, std::vector<int32_t>{1, 2, 3}, Device::Cuda);
+    auto pos = Tensor::from_host({1, 3}, std::vector<int32_t>{0, 1, 2}, Device::Cuda);
+    expect_logits_equal(loaded.forward(ids, pos), direct.forward(ids, pos));
     fs::remove_all(dir);
 }

@@ -41,6 +41,11 @@ struct DTypeTraits<int32_t> {
     static constexpr DType value = DType::INT32;
 };
 
+template <>
+struct DTypeTraits<int64_t> {
+    static constexpr DType value = DType::INT64;
+};
+
 class Tensor {
 public:
     Tensor() = default;

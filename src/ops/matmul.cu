@@ -1,9 +1,8 @@
-#include <limits>
 #include <stdexcept>
-#include <string>
 #include <utility>
 #include <vector>
 
+#include "llm/core/checked_cast.hpp"
 #include "llm/core/cuda_check.hpp"
 #include "llm/core/cuda_context.hpp"
 #include "llm/core/cuda_dtype.hpp"
@@ -12,17 +11,6 @@
 #include "llm/ops/ops.hpp"
 
 namespace llm {
-
-namespace {
-
-int checked_int(int64_t value, const char* name) {
-    if (value < 0 || value > std::numeric_limits<int>::max()) {
-        throw std::invalid_argument(std::string(name) + " does not fit in int");
-    }
-    return static_cast<int>(value);
-}
-
-}  // namespace
 
 Tensor matmul(const Tensor& a, const Tensor& b, bool transpose_a, bool transpose_b, float alpha) {
     LLM_PROFILE_FUNCTION();
@@ -76,10 +64,7 @@ Tensor matmul(const Tensor& a, const Tensor& b, bool transpose_a, bool transpose
 
     // M, K > 0 here (K==0 rejected; M==0 => empty out).
     const size_t batch = a.numel() / (static_cast<size_t>(M) * static_cast<size_t>(K));
-    if (batch > static_cast<size_t>(std::numeric_limits<int>::max())) {
-        throw std::overflow_error("batch_count does not fit in int");
-    }
-    const int batch_count = static_cast<int>(batch);
+    const int batch_count = checked_int(batch, "batch_count");
 
     const auto op_a = transpose_a ? CUBLAS_OP_T : CUBLAS_OP_N;
     const auto op_b = transpose_b ? CUBLAS_OP_T : CUBLAS_OP_N;

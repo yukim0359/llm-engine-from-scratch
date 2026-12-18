@@ -49,11 +49,11 @@ TEST(GenerationTest, AnyListedEosStops) {
         .eos_token_ids = eos_ids,
     };
     const auto stopped = generate_greedy(model, prompt, stop);
-    const auto hit = std::find_if(std::next(full.begin(), static_cast<std::ptrdiff_t>(prompt.size())),
-                                  full.end(), [&](int32_t token) {
-                                      return std::find(eos_ids.begin(), eos_ids.end(), token) !=
-                                             eos_ids.end();
-                                  });
+    const auto hit =
+        std::find_if(std::next(full.begin(), static_cast<std::ptrdiff_t>(prompt.size())),
+                     full.end(), [&](int32_t token) {
+                         return std::find(eos_ids.begin(), eos_ids.end(), token) != eos_ids.end();
+                     });
     ASSERT_NE(hit, full.end());
     EXPECT_EQ(stopped, std::vector<int32_t>(full.begin(), hit + 1));
 }

@@ -93,6 +93,8 @@ HostTensor make_host_tensor(const std::string& name, std::vector<int64_t> shape,
         dtype = "BF16";
     } else if constexpr (std::is_same_v<T, int32_t>) {
         dtype = "I32";
+    } else if constexpr (std::is_same_v<T, int64_t>) {
+        dtype = "I64";
     } else {
         static_assert(!std::is_same_v<T, T>, "unsupported dtype");
     }

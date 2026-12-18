@@ -110,7 +110,8 @@ __global__ void rmsnorm_fixed_kernel(const T* __restrict__ x, const T* __restric
     static_assert(BlockSize % 32 == 0, "BlockSize must be a multiple of warp size");
 
     constexpr int kVecSize = Vec16<T>::n;
-    static_assert(K % (BlockSize * kVecSize) == 0, "K must be divisible by block size * vector width");
+    static_assert(K % (BlockSize * kVecSize) == 0,
+                  "K must be divisible by block size * vector width");
 
     constexpr int kVecsPerThread = K / (BlockSize * kVecSize);
     const size_t offset = static_cast<size_t>(blockIdx.x) * static_cast<size_t>(K);

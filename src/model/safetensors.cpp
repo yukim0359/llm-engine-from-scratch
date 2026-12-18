@@ -40,6 +40,9 @@ DType parse_dtype(const std::string& dtype) {
     if (dtype == "I32") {
         return DType::INT32;
     }
+    if (dtype == "I64") {
+        return DType::INT64;
+    }
     throw std::invalid_argument("unsupported dtype: " + dtype);
 }
 

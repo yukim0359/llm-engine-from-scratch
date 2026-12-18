@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "llm/model/model.hpp"
@@ -56,10 +57,22 @@ TransformerBlockWeights make_block_weights(const ModelConfig& c, uint32_t seed) 
     }
     w.attention.o_proj = rand_weight<T>({C, Hq * D}, seed++);
     w.post_attention_layernorm = rand_weight<T>({C}, seed++);
-    auto gate = rand_weight<T>({I, C}, seed++);
-    auto up = rand_weight<T>({I, C}, seed++);
-    w.mlp.gate_up_proj = concat_rows({gate, up});
-    w.mlp.down_proj = rand_weight<T>({C, I}, seed++);
+    if (c.moe) {
+        const int64_t E = c.moe->num_experts;
+        const int64_t expert_i = c.moe->intermediate_size;
+        MoEWeights moe;
+        moe.router = rand_weight<T>({E, C}, seed++);
+        moe.gate_up_proj = rand_weight<T>({E, 2 * expert_i, C}, seed++);
+        moe.down_proj = rand_weight<T>({E, C, expert_i}, seed++);
+        w.mlp = std::move(moe);
+    } else {
+        MLPWeights mlp;
+        auto gate = rand_weight<T>({I, C}, seed++);
+        auto up = rand_weight<T>({I, C}, seed++);
+        mlp.gate_up_proj = concat_rows({gate, up});
+        mlp.down_proj = rand_weight<T>({C, I}, seed++);
+        w.mlp = std::move(mlp);
+    }
     return w;
 }
 

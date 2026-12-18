@@ -158,8 +158,70 @@ TEST(ConfigLoaderTest, LoadQwen3Config) {
     EXPECT_EQ(ckpt.model.eos_token_ids, (std::vector<int32_t>{151645}));
     EXPECT_EQ(ckpt.model.max_position_embeddings, 40960);
     EXPECT_TRUE(ckpt.model.qk_norm);
+    EXPECT_FALSE(ckpt.model.moe.has_value());
     EXPECT_FALSE(ckpt.tie_word_embeddings);
     fs::remove(path);
+}
+
+nlohmann::json valid_qwen3_moe_config() {
+    auto j = valid_qwen3_config();
+    j["architectures"] = {"Qwen3MoeForCausalLM"};
+    j["model_type"] = "qwen3_moe";
+    j["hidden_size"] = 2048;
+    j["intermediate_size"] = 6144;
+    j["num_hidden_layers"] = 48;
+    j["num_attention_heads"] = 32;
+    j["num_key_value_heads"] = 4;
+    j["moe_intermediate_size"] = 768;
+    j["num_experts"] = 128;
+    j["num_experts_per_tok"] = 8;
+    j["norm_topk_prob"] = true;
+    j["decoder_sparse_step"] = 1;
+    j["mlp_only_layers"] = nlohmann::json::array();
+    return j;
+}
+
+TEST(ConfigLoaderTest, LoadQwen3MoeConfig) {
+    const auto path = write_config("cfg_qwen3_moe.json", valid_qwen3_moe_config());
+    const CheckpointConfig ckpt = load_config(path);
+
+    EXPECT_EQ(ckpt.model.hidden_size, 2048);
+    EXPECT_EQ(ckpt.model.intermediate_size, 6144);
+    EXPECT_EQ(ckpt.model.num_hidden_layers, 48);
+    EXPECT_EQ(ckpt.model.num_attention_heads, 32);
+    EXPECT_EQ(ckpt.model.num_key_value_heads, 4);
+    EXPECT_EQ(ckpt.model.head_dim, 128);
+    EXPECT_TRUE(ckpt.model.qk_norm);
+    ASSERT_TRUE(ckpt.model.moe.has_value());
+    EXPECT_EQ(ckpt.model.moe->num_experts, 128);
+    EXPECT_EQ(ckpt.model.moe->num_experts_per_tok, 8);
+    EXPECT_EQ(ckpt.model.moe->intermediate_size, 768);
+    EXPECT_TRUE(ckpt.model.moe->norm_topk_prob);
+    fs::remove(path);
+}
+
+TEST(ConfigLoaderTest, RejectsPartialMoeLayout) {
+    {
+        auto j = valid_qwen3_moe_config();
+        j["decoder_sparse_step"] = 2;
+        const auto path = write_config("cfg_qwen3_moe_step.json", j);
+        EXPECT_THROW(load_config(path), std::invalid_argument);
+        fs::remove(path);
+    }
+    {
+        auto j = valid_qwen3_moe_config();
+        j["mlp_only_layers"] = {0};
+        const auto path = write_config("cfg_qwen3_moe_dense_layer.json", j);
+        EXPECT_THROW(load_config(path), std::invalid_argument);
+        fs::remove(path);
+    }
+    {
+        auto j = valid_qwen3_moe_config();
+        j.erase("norm_topk_prob");
+        const auto path = write_config("cfg_qwen3_moe_norm.json", j);
+        EXPECT_THROW(load_config(path), std::invalid_argument);
+        fs::remove(path);
+    }
 }
 
 TEST(ConfigLoaderTest, HeadDimIndependentOfHiddenSize) {
@@ -279,7 +341,8 @@ TEST(ConfigLoaderTest, GenerationConfigOverridesEos) {
         std::ofstream config(dir / "config.json");
         config << valid_tinyllama_config().dump(2);
         std::ofstream generation(dir / "generation_config.json");
-        generation << nlohmann::json{{"eos_token_id", {151645, 151643}}, {"temperature", 0.6}}.dump(2);
+        generation << nlohmann::json{{"eos_token_id", {151645, 151643}}, {"temperature", 0.6}}.dump(
+            2);
     }
 
     ModelConfig config = load_config(dir / "config.json").model;

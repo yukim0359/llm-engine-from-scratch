@@ -49,6 +49,15 @@ inline void validate_config(const ModelConfig& config) {
         config.max_position_embeddings > std::numeric_limits<int32_t>::max()) {
         throw std::invalid_argument("max_position_embeddings must fit in INT32 and be positive");
     }
+    if (config.moe) {
+        const MoEConfig& moe = *config.moe;
+        if (moe.num_experts <= 0 || moe.intermediate_size <= 0) {
+            throw std::invalid_argument("moe sizes must be positive");
+        }
+        if (moe.num_experts_per_tok <= 0 || moe.num_experts_per_tok > moe.num_experts) {
+            throw std::invalid_argument("num_experts_per_tok must be in (0, num_experts]");
+        }
+    }
 }
 
 inline void require_weight(const Tensor& t, const char* name, const std::vector<int64_t>& shape,
@@ -82,8 +91,22 @@ inline void validate_block_weights(const TransformerBlockWeights& w, const Model
         throw std::invalid_argument("qk_norm weights require qk_norm");
     }
     require_weight(w.post_attention_layernorm, "post_attention_layernorm", {C}, dtype);
-    require_weight(w.mlp.gate_up_proj, "gate_up_proj", {2 * I, C}, dtype);
-    require_weight(w.mlp.down_proj, "down_proj", {C, I}, dtype);
+    if (config.moe) {
+        const auto* moe = std::get_if<MoEWeights>(&w.mlp);
+        if (moe == nullptr) {
+            throw std::invalid_argument("moe weights are required");
+        }
+        const int64_t E = config.moe->num_experts;
+        const int64_t expert_i = config.moe->intermediate_size;
+        require_weight(moe->router, "router", {E, C}, dtype);
+        require_weight(moe->gate_up_proj, "gate_up_proj", {E, 2 * expert_i, C}, dtype);
+        require_weight(moe->down_proj, "down_proj", {E, C, expert_i}, dtype);
+    } else if (const auto* mlp = std::get_if<MLPWeights>(&w.mlp)) {
+        require_weight(mlp->gate_up_proj, "gate_up_proj", {2 * I, C}, dtype);
+        require_weight(mlp->down_proj, "down_proj", {C, I}, dtype);
+    } else {
+        throw std::invalid_argument("dense mlp weights are required");
+    }
 }
 
 }  // namespace llm

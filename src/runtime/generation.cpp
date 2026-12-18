@@ -41,7 +41,8 @@ TokenBatch generate_greedy_batch(const Model& model, TokenBatch prompts,
         return prompts;
     }
 
-    const std::vector<int32_t> eos_ids = config.eos_token_ids.value_or(model.config().eos_token_ids);
+    const std::vector<int32_t> eos_ids =
+        config.eos_token_ids.value_or(model.config().eos_token_ids);
     TokenBatch outputs = prompts;
     TokenBatch sequences = std::move(prompts);
     std::vector<uint8_t> finished(batch, 0);
