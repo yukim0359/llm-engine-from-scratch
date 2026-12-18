@@ -52,7 +52,7 @@ BenchmarkResult benchmark_generation(const Model& model, const std::vector<int32
     auto output = generate_greedy(model, prompt,
                                   {
                                       .max_new_tokens = max_new_tokens,
-                                      .eos_token_id = -1,
+                                      .eos_token_ids = std::vector<int32_t>{},
                                       .use_kv_cache = true,
                                   },
                                   [&](int32_t) { timestamps.push_back(Clock::now()); });

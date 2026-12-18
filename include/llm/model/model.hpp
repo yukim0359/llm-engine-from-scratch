@@ -22,7 +22,8 @@ struct ModelConfig {
     float rope_theta = 10000.f;
 
     int32_t bos_token_id = -1;
-    int32_t eos_token_id = -1;
+    // Token ids that end generation. Empty means generation does not stop on EOS.
+    std::vector<int32_t> eos_token_ids;
     int64_t max_position_embeddings = 0;
 
     // Qwen3 normalizes each Q and K head before RoPE.

@@ -61,7 +61,7 @@ BenchmarkResult benchmark_batch_generation(const Model& model, const TokenBatch&
     auto output = generate_greedy_batch(model, prompts,
                                         {
                                             .max_new_tokens = max_new_tokens,
-                                            .eos_token_id = -1,
+                                            .eos_token_ids = std::vector<int32_t>{},
                                             .use_kv_cache = true,
                                         },
                                         [&](size_t index, int32_t) {

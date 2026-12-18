@@ -1,10 +1,13 @@
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "llm/model/config_loader.hpp"
 
@@ -110,7 +113,7 @@ TEST(ConfigLoaderTest, LoadTinyLlamaLike) {
     EXPECT_FLOAT_EQ(ckpt.model.rms_norm_eps, 1e-5f);
     EXPECT_FLOAT_EQ(ckpt.model.rope_theta, 10000.f);
     EXPECT_EQ(ckpt.model.bos_token_id, 1);
-    EXPECT_EQ(ckpt.model.eos_token_id, 2);
+    EXPECT_EQ(ckpt.model.eos_token_ids, (std::vector<int32_t>{2}));
     EXPECT_EQ(ckpt.model.max_position_embeddings, 2048);
     EXPECT_FALSE(ckpt.model.qk_norm);
     EXPECT_FALSE(ckpt.tie_word_embeddings);
@@ -131,7 +134,7 @@ TEST(ConfigLoaderTest, LoadMistralConfig) {
     EXPECT_FLOAT_EQ(ckpt.model.rms_norm_eps, 1e-5f);
     EXPECT_FLOAT_EQ(ckpt.model.rope_theta, 1000000.f);
     EXPECT_EQ(ckpt.model.bos_token_id, 1);
-    EXPECT_EQ(ckpt.model.eos_token_id, 2);
+    EXPECT_EQ(ckpt.model.eos_token_ids, (std::vector<int32_t>{2}));
     EXPECT_EQ(ckpt.model.max_position_embeddings, 32768);
     EXPECT_FALSE(ckpt.model.qk_norm);
     EXPECT_FALSE(ckpt.tie_word_embeddings);
@@ -152,7 +155,7 @@ TEST(ConfigLoaderTest, LoadQwen3Config) {
     EXPECT_FLOAT_EQ(ckpt.model.rms_norm_eps, 1e-6f);
     EXPECT_FLOAT_EQ(ckpt.model.rope_theta, 1000000.f);
     EXPECT_EQ(ckpt.model.bos_token_id, 151643);
-    EXPECT_EQ(ckpt.model.eos_token_id, 151645);
+    EXPECT_EQ(ckpt.model.eos_token_ids, (std::vector<int32_t>{151645}));
     EXPECT_EQ(ckpt.model.max_position_embeddings, 40960);
     EXPECT_TRUE(ckpt.model.qk_norm);
     EXPECT_FALSE(ckpt.tie_word_embeddings);
@@ -239,4 +242,59 @@ TEST(ConfigLoaderTest, InvalidConfig) {
         EXPECT_THROW(load_config(path), std::invalid_argument);
         fs::remove(path);
     }
+}
+
+TEST(ConfigLoaderTest, EosTokenIdArray) {
+    auto j = valid_tinyllama_config();
+    j["eos_token_id"] = {10, 11};
+    const auto path = write_config("cfg_eos_array.json", j);
+    const CheckpointConfig ckpt = load_config(path);
+    EXPECT_EQ(ckpt.model.eos_token_ids, (std::vector<int32_t>{10, 11}));
+    fs::remove(path);
+}
+
+TEST(ConfigLoaderTest, InvalidEosTokenId) {
+    auto j = valid_tinyllama_config();
+    j["eos_token_id"] = "2";
+    const auto path = write_config("cfg_eos_string.json", j);
+    EXPECT_THROW(load_config(path), std::invalid_argument);
+    fs::remove(path);
+
+    j["eos_token_id"] = -1;
+    const auto negative = write_config("cfg_eos_negative.json", j);
+    EXPECT_THROW(load_config(negative), std::invalid_argument);
+    fs::remove(negative);
+
+    j["eos_token_id"] = static_cast<int64_t>(std::numeric_limits<int32_t>::max()) + 1;
+    const auto too_large = write_config("cfg_eos_too_large.json", j);
+    EXPECT_THROW(load_config(too_large), std::invalid_argument);
+    fs::remove(too_large);
+}
+
+TEST(ConfigLoaderTest, GenerationConfigOverridesEos) {
+    const fs::path dir = fs::temp_directory_path() / "llm-generation-config";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    {
+        std::ofstream config(dir / "config.json");
+        config << valid_tinyllama_config().dump(2);
+        std::ofstream generation(dir / "generation_config.json");
+        generation << nlohmann::json{{"eos_token_id", {151645, 151643}}, {"temperature", 0.6}}.dump(2);
+    }
+
+    ModelConfig config = load_config(dir / "config.json").model;
+    EXPECT_EQ(config.eos_token_ids, (std::vector<int32_t>{2}));
+    apply_generation_config(config, dir / "generation_config.json");
+    EXPECT_EQ(config.eos_token_ids, (std::vector<int32_t>{151645, 151643}));
+
+    {
+        std::ofstream generation(dir / "generation_config.json");
+        generation << nlohmann::json{{"eos_token_id", 7}}.dump(2);
+    }
+    apply_generation_config(config, dir / "generation_config.json");
+    EXPECT_EQ(config.eos_token_ids, (std::vector<int32_t>{7}));
+
+    apply_generation_config(config, dir / "missing_generation_config.json");
+    EXPECT_EQ(config.eos_token_ids, (std::vector<int32_t>{7}));
+    fs::remove_all(dir);
 }

@@ -40,6 +40,7 @@ target_link_libraries(engine_tests PRIVATE
 
 target_compile_definitions(engine_tests PRIVATE
   TOKENIZER_MODEL_PATH="${CMAKE_SOURCE_DIR}/models/tinyllama/tokenizer.model"
+  QWEN3_MODEL_DIR="${CMAKE_SOURCE_DIR}/models/Qwen3-8B"
 )
 
 add_test(NAME engine_tests COMMAND engine_tests)

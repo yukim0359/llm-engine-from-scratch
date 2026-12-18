@@ -61,7 +61,7 @@ int main(int argc, char** argv) {
 
     GenerationConfig config{
         .max_new_tokens = kOutputLen,
-        .eos_token_id = -1,
+        .eos_token_ids = std::vector<int32_t>{},
     };
 
     for (int w = 0; w < kWarmup; ++w) {

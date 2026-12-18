@@ -37,7 +37,7 @@ nlohmann::json config_to_json(const ModelConfig& c, bool tie_word_embeddings) {
         {"rms_norm_eps", c.rms_norm_eps},
         {"rope_theta", c.rope_theta},
         {"bos_token_id", c.bos_token_id},
-        {"eos_token_id", c.eos_token_id},
+        {"eos_token_id", c.eos_token_ids},
         {"max_position_embeddings", c.max_position_embeddings},
         {"attention_bias", false},
         {"mlp_bias", false},

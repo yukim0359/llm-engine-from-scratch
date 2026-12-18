@@ -41,7 +41,7 @@ TokenBatch generate_greedy_batch(const Model& model, TokenBatch prompts,
         return prompts;
     }
 
-    const int32_t eos_id = config.eos_token_id.value_or(model.config().eos_token_id);
+    const std::vector<int32_t> eos_ids = config.eos_token_ids.value_or(model.config().eos_token_ids);
     TokenBatch outputs = prompts;
     TokenBatch sequences = std::move(prompts);
     std::vector<uint8_t> finished(batch, 0);
@@ -108,7 +108,7 @@ TokenBatch generate_greedy_batch(const Model& model, TokenBatch prompts,
 
         for (size_t b = 0; b < batch; ++b) {
             if (finished[b] != 0) {
-                sequences[b].push_back(eos_id);
+                sequences[b].push_back(sequences[b].back());
                 continue;
             }
 
@@ -118,7 +118,7 @@ TokenBatch generate_greedy_batch(const Model& model, TokenBatch prompts,
             if (on_token) {
                 on_token(b, token);
             }
-            if (token == eos_id) {
+            if (std::find(eos_ids.begin(), eos_ids.end(), token) != eos_ids.end()) {
                 finished[b] = 1;
                 ++num_finished;
             }
@@ -127,10 +127,9 @@ TokenBatch generate_greedy_batch(const Model& model, TokenBatch prompts,
         if (num_finished == batch) {
             break;
         }
-        const bool reuse_ids = cache && num_finished == 0 && step + 1 < num_steps &&
-                               sampled.shape().size() == 2 &&
-                               sampled.size(0) == static_cast<int64_t>(batch) &&
-                               sampled.size(1) == 1;
+        const bool reuse_ids =
+            cache && num_finished == 0 && step + 1 < num_steps && sampled.shape().size() == 2 &&
+            sampled.size(0) == static_cast<int64_t>(batch) && sampled.size(1) == 1;
         if (reuse_ids) {
             pending_ids = std::move(sampled);
         }

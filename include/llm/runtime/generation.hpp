@@ -11,7 +11,8 @@ namespace llm {
 
 struct GenerationConfig {
     size_t max_new_tokens = 64;
-    std::optional<int32_t> eos_token_id;
+    // nullopt uses ModelConfig::eos_token_ids. An empty vector does not stop on EOS.
+    std::optional<std::vector<int32_t>> eos_token_ids;
     bool use_kv_cache = true;
 };
 
@@ -20,8 +21,8 @@ using TokenSequence = std::vector<int32_t>;
 using TokenBatch = std::vector<TokenSequence>;
 using BatchTokenCallback = std::function<void(size_t batch_idx, int32_t token)>;
 
-// Static batch: every prompt has the same length. Finished requests keep receiving
-// EOS so the KV cache stays aligned, and those tokens are not appended to the output.
+// Static batch: every prompt has the same length. Finished requests repeat their
+// last token so the KV cache stays aligned. Those repeats are not returned.
 TokenBatch generate_greedy_batch(const Model& model, TokenBatch prompts,
                                  const GenerationConfig& config = {},
                                  const BatchTokenCallback& on_token = {});

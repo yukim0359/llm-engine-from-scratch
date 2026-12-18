@@ -1,6 +1,9 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <stdexcept>
 #include <vector>
 
@@ -15,7 +18,7 @@ TEST(GenerationTest, EOSStopping) {
     auto one_step = generate_greedy(model, prompt,
                                     {
                                         .max_new_tokens = 1,
-                                        .eos_token_id = -1,
+                                        .eos_token_ids = std::vector<int32_t>{},
                                     });
     ASSERT_EQ(one_step.size(), prompt.size() + 1);
     const int32_t first_new = one_step.back();
@@ -23,9 +26,36 @@ TEST(GenerationTest, EOSStopping) {
     auto stopped = generate_greedy(model, prompt,
                                    {
                                        .max_new_tokens = 16,
-                                       .eos_token_id = first_new,
+                                       .eos_token_ids = std::vector<int32_t>{first_new},
                                    });
     EXPECT_EQ(stopped, one_step);
+}
+
+TEST(GenerationTest, AnyListedEosStops) {
+    const auto cfg = tiny_config(/*layers=*/1);
+    Model model = make_model<float>(cfg, /*seed=*/12);
+    const std::vector<int32_t> prompt = {1, 2, 3};
+    GenerationConfig open{
+        .max_new_tokens = 4,
+        .eos_token_ids = std::vector<int32_t>{},
+    };
+    const auto full = generate_greedy(model, prompt, open);
+    ASSERT_EQ(full.size(), prompt.size() + 4);
+    const int32_t later = full[prompt.size() + 1];
+    const std::vector<int32_t> eos_ids = {later, 100};
+
+    GenerationConfig stop{
+        .max_new_tokens = 4,
+        .eos_token_ids = eos_ids,
+    };
+    const auto stopped = generate_greedy(model, prompt, stop);
+    const auto hit = std::find_if(std::next(full.begin(), static_cast<std::ptrdiff_t>(prompt.size())),
+                                  full.end(), [&](int32_t token) {
+                                      return std::find(eos_ids.begin(), eos_ids.end(), token) !=
+                                             eos_ids.end();
+                                  });
+    ASSERT_NE(hit, full.end());
+    EXPECT_EQ(stopped, std::vector<int32_t>(full.begin(), hit + 1));
 }
 
 TEST(GenerationTest, MaxNewTokens) {
@@ -36,7 +66,7 @@ TEST(GenerationTest, MaxNewTokens) {
     auto out = generate_greedy(model, prompt,
                                {
                                    .max_new_tokens = 3,
-                                   .eos_token_id = -1,
+                                   .eos_token_ids = std::vector<int32_t>{},
                                });
     ASSERT_EQ(out.size(), prompt.size() + 3);
     EXPECT_EQ(std::vector<int32_t>(out.begin(), out.begin() + 2), prompt);
@@ -51,7 +81,7 @@ TEST(GenerationTest, MaxSequenceLength) {
     auto out = generate_greedy(model, prompt,
                                {
                                    .max_new_tokens = 100,
-                                   .eos_token_id = -1,
+                                   .eos_token_ids = std::vector<int32_t>{},
                                });
     EXPECT_EQ(out.size(), 5u);
 }
@@ -62,7 +92,7 @@ TEST(GenerationTest, BatchMatchesSingleRequests) {
     const TokenBatch prompts = {{1, 2, 3}, {4, 5, 6}, {7, 8, 9}};
     GenerationConfig config{
         .max_new_tokens = 4,
-        .eos_token_id = -1,
+        .eos_token_ids = std::vector<int32_t>{},
         .use_kv_cache = true,
     };
     const TokenBatch batched = generate_greedy_batch(model, prompts, config);
@@ -84,14 +114,14 @@ TEST(GenerationTest, DifferentEosTimes) {
     const TokenBatch prompts = {{1, 2, 3}, {8, 7, 6}};
     GenerationConfig probe{
         .max_new_tokens = 1,
-        .eos_token_id = -1,
+        .eos_token_ids = std::vector<int32_t>{},
         .use_kv_cache = true,
     };
     const int32_t eos = generate_greedy(model, prompts[0], probe).back();
 
     GenerationConfig config{
         .max_new_tokens = 5,
-        .eos_token_id = eos,
+        .eos_token_ids = std::vector<int32_t>{eos},
         .use_kv_cache = true,
     };
     std::vector<int> callbacks(prompts.size(), 0);

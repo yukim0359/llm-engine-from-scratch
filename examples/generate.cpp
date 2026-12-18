@@ -16,7 +16,7 @@ int main(int argc, char** argv) {
     const std::filesystem::path dir = argv[1];
 
     auto model = load_model(dir);
-    Tokenizer tokenizer(dir / "tokenizer.model");
+    Tokenizer tokenizer(dir);
 
     auto tokens = tokenizer.encode(argv[2]);
 

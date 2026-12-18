@@ -12,7 +12,8 @@
 namespace llm {
 
 Model load_model(const std::filesystem::path& dir, std::optional<DType> dtype) {
-    const CheckpointConfig checkpoint = load_config(dir / "config.json");
+    CheckpointConfig checkpoint = load_config(dir / "config.json");
+    apply_generation_config(checkpoint.model, dir / "generation_config.json");
     const ModelConfig& config = checkpoint.model;
 
     SafetensorsCheckpoint file(dir);

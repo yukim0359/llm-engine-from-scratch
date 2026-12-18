@@ -53,7 +53,7 @@ int main(int argc, char** argv) {
         (void)generate_greedy(model, prompt,
                               {
                                   .max_new_tokens = kOutputLen,
-                                  .eos_token_id = -1,
+                                  .eos_token_ids = std::vector<int32_t>{},
                               });
     }
 
@@ -63,7 +63,7 @@ int main(int argc, char** argv) {
     auto result = generate_greedy(model, prompt,
                                   {
                                       .max_new_tokens = kOutputLen,
-                                      .eos_token_id = -1,
+                                      .eos_token_ids = std::vector<int32_t>{},
                                   });
 
     check_cuda(cudaStreamSynchronize(get_cuda_context().stream()), "profile synchronize");

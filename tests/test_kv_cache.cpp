@@ -220,12 +220,12 @@ TEST(KVCacheTest, GenerationEquivalence) {
     const std::vector<int32_t> prompt = {1, 2, 3};
     GenerationConfig with_cache{
         .max_new_tokens = 5,
-        .eos_token_id = -1,
+        .eos_token_ids = std::vector<int32_t>{},
         .use_kv_cache = true,
     };
     GenerationConfig without_cache{
         .max_new_tokens = 5,
-        .eos_token_id = -1,
+        .eos_token_ids = std::vector<int32_t>{},
         .use_kv_cache = false,
     };
 

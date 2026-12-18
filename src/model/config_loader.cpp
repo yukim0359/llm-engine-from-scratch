@@ -3,8 +3,10 @@
 #include <algorithm>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
+#include <vector>
 #include <string>
 #include <string_view>
 
@@ -26,6 +28,29 @@ constexpr ModelSpec kModelSpecs[] = {
     {"mistral", "MistralForCausalLM", false},
     {"qwen3", "Qwen3ForCausalLM", true},
 };
+
+int32_t parse_token_id(const nlohmann::json& value) {
+    const int64_t id = parse_nonnegative_int64(value);
+    if (id > std::numeric_limits<int32_t>::max()) {
+        throw std::invalid_argument("token id is too large");
+    }
+    return static_cast<int32_t>(id);
+}
+
+std::vector<int32_t> parse_eos_token_ids(const nlohmann::json& value) {
+    if (value.is_number_integer()) {
+        return {parse_token_id(value)};
+    }
+    if (!value.is_array()) {
+        throw std::invalid_argument("eos_token_id must be an integer or an array");
+    }
+    std::vector<int32_t> ids;
+    ids.reserve(value.size());
+    for (const auto& item : value) {
+        ids.push_back(parse_token_id(item));
+    }
+    return ids;
+}
 
 }  // namespace
 
@@ -102,12 +127,30 @@ CheckpointConfig load_config(const std::filesystem::path& path) {
     c.rms_norm_eps = j.at("rms_norm_eps").get<float>();
     c.rope_theta = j.value("rope_theta", 10000.f);
     c.bos_token_id = j.value("bos_token_id", -1);
-    c.eos_token_id = j.value("eos_token_id", -1);
+    if (j.contains("eos_token_id") && !j.at("eos_token_id").is_null()) {
+        c.eos_token_ids = parse_eos_token_ids(j.at("eos_token_id"));
+    }
     c.max_position_embeddings = parse_nonnegative_int64(j.at("max_position_embeddings"));
 
     validate_config(c);
 
     return CheckpointConfig{c, j.value("tie_word_embeddings", false)};
+}
+
+void apply_generation_config(ModelConfig& config, const std::filesystem::path& path) {
+    if (!std::filesystem::exists(path)) {
+        return;
+    }
+    std::ifstream file(path);
+    if (!file) {
+        throw std::runtime_error("failed to open config: " + path.string());
+    }
+    nlohmann::json j;
+    file >> j;
+    if (!j.contains("eos_token_id") || j.at("eos_token_id").is_null()) {
+        return;
+    }
+    config.eos_token_ids = parse_eos_token_ids(j.at("eos_token_id"));
 }
 
 }  // namespace llm

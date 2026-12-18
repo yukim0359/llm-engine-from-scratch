@@ -41,6 +41,8 @@ set(SPM_BUILD_TEST OFF CACHE BOOL "" FORCE)
 set(SPM_ENABLE_TCMALLOC OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(sentencepiece)
 
+include(cmake/HuggingFaceTokenizer.cmake)
+
 add_library(engine
   src/core/types.cu
   src/core/cuda_context.cu
@@ -74,12 +76,15 @@ target_include_directories(engine PUBLIC
   include
   ${sentencepiece_SOURCE_DIR}/src
 )
-target_link_libraries(engine PUBLIC
-  CUDA::cudart
-  CUDA::cublas
-  CUDA::cublasLt
-  nlohmann_json::nlohmann_json
-  sentencepiece-static
+target_link_libraries(engine
+  PUBLIC
+    CUDA::cudart
+    CUDA::cublas
+    CUDA::cublasLt
+    nlohmann_json::nlohmann_json
+    sentencepiece-static
+  PRIVATE
+    hf_tokenizer
 )
 
 if(LLM_ENABLE_NVTX)

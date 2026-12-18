@@ -1,20 +1,29 @@
 #pragma once
 
-#include <sentencepiece_processor.h>
-
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <vector>
 
 namespace llm {
 
+// SentencePiece for tokenizer.model, Hugging Face JSON for tokenizer.json.
+// A model directory selects whichever file it ships.
 class Tokenizer {
 public:
     explicit Tokenizer(const std::filesystem::path& path);
+    ~Tokenizer();
 
-    std::vector<int32_t> encode(const std::string& text, bool add_bos = true,
-                                bool add_eos = false) const;
+    Tokenizer(Tokenizer&&) noexcept;
+    Tokenizer& operator=(Tokenizer&&) noexcept;
+    Tokenizer(const Tokenizer&) = delete;
+    Tokenizer& operator=(const Tokenizer&) = delete;
+
+    // Hugging Face runs the tokenizer's post_processor. SentencePiece follows
+    // add_bos_token, and a missing key prepends BOS.
+    std::vector<int32_t> encode(const std::string& text) const;
+    std::vector<int32_t> encode(const std::string& text, bool add_bos, bool add_eos) const;
 
     std::string decode(const std::vector<int32_t>& ids) const;
 
@@ -23,7 +32,8 @@ public:
     int32_t vocab_size() const;
 
 private:
-    sentencepiece::SentencePieceProcessor processor_;
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
 };
 
 }  // namespace llm
