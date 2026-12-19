@@ -54,13 +54,21 @@ Tensor attention(const Tensor& q, const Tensor& k, const Tensor& v, bool causal 
 
 // Decode attention (Sq==1, B>=1). Q is contiguous. K/V [S,H,D] must be packed;
 // their batch stride may be wider.
-Tensor decode_attention(const Tensor& q, const Tensor& k, const Tensor& v);
+// position_ids, when set, is INT32[B] or INT32[B,1]. K/V then hold the cache capacity,
+// and each row attends position_ids[b] + 1 keys. The grid is fixed from that capacity.
+// A position outside the K/V extent yields NaN.
+Tensor decode_attention(const Tensor& q, const Tensor& k, const Tensor& v,
+                        const Tensor* position_ids = nullptr);
 
 // Argmax over the last dimension. Ties keep the smaller index.
 // A non-finite value in a row yields -1.
 // A short row count splits the vocabulary across CTAs.
 // x[..., V] -> x shape without V, INT32.
 Tensor argmax_last_dim(const Tensor& x);
+
+// Same reduction as argmax_last_dim, written into an existing INT32 tensor.
+// out keeps its address so a captured graph can reuse it as the next input.
+void argmax_last_dim_out(const Tensor& x, Tensor& out);
 
 // Top-k expert ids and routing weights for logits[M, E].
 // Ties keep the smaller expert index. A non-finite logit returns ids 0..K-1 and NaN weights.

@@ -139,6 +139,22 @@ TEST(GenerationTest, DifferentEosTimes) {
     EXPECT_EQ(batched[0].back(), eos);
 }
 
+TEST(GenerationTest, CudaGraphRejectsUnsupportedConfig) {
+    const auto cfg = tiny_config(/*layers=*/1);
+    Model model = make_model<float>(cfg, /*seed=*/71);
+    GenerationConfig config{
+        .max_new_tokens = 2,
+        .eos_token_ids = std::vector<int32_t>{},
+        .use_kv_cache = true,
+        .use_cuda_graph = true,
+    };
+    EXPECT_THROW(generate_greedy_batch(model, {{1, 2, 3}, {4, 5, 6}}, config),
+                 std::invalid_argument);
+
+    config.use_kv_cache = false;
+    EXPECT_THROW(generate_greedy(model, {1, 2, 3}, config), std::invalid_argument);
+}
+
 TEST(GenerationTest, UnequalPromptLengths) {
     const auto cfg = tiny_config(/*layers=*/1);
     Model model = make_model<float>(cfg, /*seed=*/65);

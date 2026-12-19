@@ -73,6 +73,13 @@ void append_kv_cache(LayerKVCache& cache, const Tensor& k, const Tensor& v, int6
     copy_batch_rows(cache.value, v, past_len);
 }
 
+void KVCache::advance(int64_t count) {
+    if (count < 0 || count > capacity_ - length_) {
+        throw std::invalid_argument("KV cache overflow");
+    }
+    length_ += count;
+}
+
 KVCache::KVCache(const ModelConfig& config, DType dtype, int64_t capacity, int64_t batch_size) {
     validate_config(config);
 

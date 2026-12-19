@@ -79,10 +79,13 @@ Tensor moe(const Tensor& x, const MoEWeights& w, const MoEConfig& config);
 // Optional LayerKVCache writes RoPE'd K/V at past_len.
 // The first prefill (past_len==0) attends the contiguous projection.
 // Later steps read cache[:, 0, past_len+S). S>1 materializes that view.
+// gpu_kv_length writes one new key at position_ids and attends position_ids+1 keys
+// in the full-capacity cache. past_len is ignored on that path.
 // Requires pre-validated model config and block weights.
 Tensor transformer_block(const Tensor& x, const Tensor& position_ids,
                          const TransformerBlockWeights& w, const ModelConfig& config,
-                         LayerKVCache* cache = nullptr, int64_t past_len = 0);
+                         LayerKVCache* cache = nullptr, int64_t past_len = 0,
+                         bool gpu_kv_length = false);
 
 class Model {
 public:
@@ -98,8 +101,15 @@ public:
     Tensor forward(const Tensor& input_ids, const Tensor& position_ids, KVCache* cache = nullptr,
                    bool last_token_only = false) const;
 
+    // Single-token decode with device-side KV positions.
+    // Suitable for CUDA Graph capture.
+    // Requires valid position IDs and initialized KV prefixes.
+    // Does not update position_ids or cache.length().
+    Tensor decode(const Tensor& input_ids, const Tensor& position_ids, KVCache& cache) const;
+
 private:
     void validate_kv_cache(const KVCache& cache) const;
+    Tensor compute_logits(const Tensor& x) const;
 
     ModelConfig config_;
     Tensor embed_tokens_;

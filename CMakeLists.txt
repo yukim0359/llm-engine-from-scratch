@@ -56,6 +56,7 @@ add_library(engine
   src/core/types.cu
   src/core/cuda_context.cu
   src/core/storage.cu
+  src/core/cuda_graph.cu
   src/core/tensor.cu
   src/core/tensor_cast.cu
   src/core/tensor_contiguous.cu
@@ -80,6 +81,7 @@ add_library(engine
   src/model/moe.cu
   src/model/model.cu
   src/model/kv_cache.cpp
+  src/model/kv_cache_decode.cu
   src/model/config_loader.cpp
   src/model/safetensors.cpp
   src/model/model_loader.cpp

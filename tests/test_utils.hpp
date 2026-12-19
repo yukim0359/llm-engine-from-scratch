@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <random>
 #include <stdexcept>
 #include <vector>
@@ -18,12 +19,16 @@ inline float to_f32(float v) {
     return v;
 }
 
-inline float to_f32(__half v) {
-    return __half2float(v);
+inline float to_f32(const __half& v) {
+    unsigned short bits;
+    std::memcpy(&bits, &v, sizeof(bits));
+    return __half2float(__ushort_as_half(bits));
 }
 
-inline float to_f32(__nv_bfloat16 v) {
-    return __bfloat162float(v);
+inline float to_f32(const __nv_bfloat16& v) {
+    unsigned short bits;
+    std::memcpy(&bits, &v, sizeof(bits));
+    return __bfloat162float(__ushort_as_bfloat16(bits));
 }
 
 template <typename T>

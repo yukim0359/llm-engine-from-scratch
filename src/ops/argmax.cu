@@ -83,6 +83,18 @@ int split_parts(int64_t rows, int64_t vocab) {
     return static_cast<int>(parts);
 }
 
+std::vector<int64_t> argmax_output_shape(const Tensor& x) {
+    if (x.shape().empty()) {
+        throw std::invalid_argument("argmax_last_dim requires a last dimension");
+    }
+
+    std::vector<int64_t> shape(x.shape().begin(), x.shape().end() - 1);
+    if (shape.empty()) {
+        shape.push_back(1);
+    }
+    return shape;
+}
+
 template <typename T>
 __global__ void argmax_last_dim_kernel(const T* __restrict__ x, int32_t* __restrict__ out,
                                        int64_t vocab) {
@@ -165,29 +177,27 @@ __global__ void argmax_merge_kernel(const float* __restrict__ partial_values,
 
 }  // namespace
 
-Tensor argmax_last_dim(const Tensor& x) {
+void argmax_last_dim_out(const Tensor& x, Tensor& out) {
     require_cuda_contiguous_floating(x, "x");
-    if (x.shape().empty()) {
-        throw std::invalid_argument("argmax_last_dim requires a last dimension");
+    require_cuda_contiguous(out, "out");
+    if (out.dtype() != DType::INT32) {
+        throw std::invalid_argument("argmax_last_dim output must be INT32");
     }
 
+    const std::vector<int64_t> out_shape = argmax_output_shape(x);
     const int64_t vocab = x.shape().back();
     if (vocab <= 0 || vocab > static_cast<int64_t>(std::numeric_limits<int>::max())) {
         throw std::invalid_argument("argmax_last_dim vocab size is invalid");
     }
-
-    std::vector<int64_t> out_shape(x.shape().begin(), x.shape().end() - 1);
-    if (out_shape.empty()) {
-        out_shape.push_back(1);
+    if (out.shape() != out_shape) {
+        throw std::invalid_argument("argmax_last_dim output shape mismatch");
     }
     const int64_t rows = x.numel() / vocab;
     if (rows > static_cast<int64_t>(std::numeric_limits<int>::max())) {
         throw std::invalid_argument("argmax_last_dim row count is too large");
     }
-
-    Tensor out(out_shape, DType::INT32, Device::Cuda);
     if (rows == 0) {
-        return out;
+        return;
     }
 
     cudaStream_t stream = get_cuda_context().stream();
@@ -198,7 +208,7 @@ Tensor argmax_last_dim(const Tensor& x) {
                 x.data<T>(), out.data<int32_t>(), vocab);
         });
         check_cuda(cudaGetLastError(), "argmax_last_dim launch");
-        return out;
+        return;
     }
 
     const int64_t chunk = (vocab + parts - 1) / parts;
@@ -214,6 +224,11 @@ Tensor argmax_last_dim(const Tensor& x) {
     argmax_merge_kernel<<<static_cast<unsigned>(rows), kBlockSize, 0, stream>>>(
         partial_values.data<float>(), partial_indices.data<int32_t>(), out.data<int32_t>(), parts);
     check_cuda(cudaGetLastError(), "argmax_merge launch");
+}
+
+Tensor argmax_last_dim(const Tensor& x) {
+    Tensor out(argmax_output_shape(x), DType::INT32, Device::Cuda);
+    argmax_last_dim_out(x, out);
     return out;
 }
 

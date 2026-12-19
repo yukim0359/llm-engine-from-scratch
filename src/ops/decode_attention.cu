@@ -63,6 +63,28 @@ void check_decode_attention_shared_memory(size_t dynamic_bytes) {
     }
 }
 
+// max_kv_len is the K/V extent. position_ids, when set, selects a prefix of that extent.
+// A position outside [0, max_kv_len) is 0; callers write NaN for that empty attention.
+// Out-of-range positions are not clamped: append_decode_kv_cache skips those writes.
+__device__ __forceinline__ int64_t get_kv_length(int64_t max_kv_len, const int32_t* position_ids,
+                                                 int b) {
+    if (position_ids == nullptr) {
+        return max_kv_len;
+    }
+    const int64_t length = static_cast<int64_t>(position_ids[b]) + 1;
+    if (length <= 0 || length > max_kv_len) {
+        return 0;
+    }
+    return length;
+}
+
+template <typename T>
+__device__ void store_nan(T* dst, int64_t n) {
+    for (int64_t i = static_cast<int64_t>(threadIdx.x); i < n; i += blockDim.x) {
+        dst[static_cast<size_t>(i)] = static_cast<T>(CUDART_NAN_F);
+    }
+}
+
 template <typename T>
 __device__ float load_as_float(const T* ptr, size_t i) {
     return static_cast<float>(ptr[i]);
@@ -70,17 +92,23 @@ __device__ float load_as_float(const T* ptr, size_t i) {
 
 // Generic fallback: runtime head_dim. QK is warp/token, PV is warp/token with D strided.
 // TODO: FlashDecoding for runtime D (split KV across CTAs + merge), so non-specialized
-// head dims keep long-context throughput without requiring D=64/128 specialization.
+// head dims keep long-context throughput without requiring a D=64/128/256 specialization.
 template <typename T>
 __global__ void decode_attention_kernel(const T* __restrict__ q, const T* __restrict__ k,
                                         const T* __restrict__ v, T* __restrict__ out,
-                                        int64_t seq_len, int64_t num_kv_heads, int64_t head_dim,
-                                        int64_t gqa_ratio, float scale, size_t kv_batch_stride) {
+                                        int64_t max_kv_len, int64_t num_kv_heads, int64_t head_dim,
+                                        int64_t gqa_ratio, float scale, size_t kv_batch_stride,
+                                        const int32_t* __restrict__ position_ids) {
     extern __shared__ float scores[];
     const int hq = blockIdx.x;
     const int b = static_cast<int>(blockIdx.z);
+    const int64_t seq_len = get_kv_length(max_kv_len, position_ids, b);
     const size_t bh =
         static_cast<size_t>(b) * static_cast<size_t>(gridDim.x) + static_cast<size_t>(hq);
+    if (seq_len == 0) {
+        store_nan(out + bh * static_cast<size_t>(head_dim), head_dim);
+        return;
+    }
     const size_t kv_offset = static_cast<size_t>(blockIdx.z) * kv_batch_stride;
     k += kv_offset;
     v += kv_offset;
@@ -160,9 +188,10 @@ __global__ void decode_attention_kernel(const T* __restrict__ q, const T* __rest
 template <typename T, int D, bool SplitKV, int ChunkSize = kFlashDecodeChunkSize>
 __global__ void decode_attention_fixed_kernel(const T* __restrict__ q, const T* __restrict__ k,
                                               const T* __restrict__ v, T* __restrict__ out,
-                                              float* __restrict__ split_out, int64_t total_seq_len,
+                                              float* __restrict__ split_out, int64_t max_kv_len,
                                               int64_t num_kv_heads, int64_t gqa_ratio, float scale,
-                                              size_t kv_batch_stride) {
+                                              size_t kv_batch_stride,
+                                              const int32_t* __restrict__ position_ids) {
     static_assert(D % kWarpSize == 0, "D must be divisible by warp size");
     static_assert(ChunkSize > 0, "ChunkSize must be positive");
     constexpr int N = D / kWarpSize;
@@ -177,10 +206,19 @@ __global__ void decode_attention_fixed_kernel(const T* __restrict__ q, const T* 
     v += kv_offset;
     const int64_t hkv = static_cast<int64_t>(hq) / gqa_ratio;
 
+    const int64_t full = get_kv_length(max_kv_len, position_ids, b);
     const int64_t start = SplitKV ? static_cast<int64_t>(blockIdx.y) * ChunkSize : 0;
-    const int64_t remaining = total_seq_len - start;
-    const int64_t seq_len =
-        (SplitKV && remaining > ChunkSize) ? static_cast<int64_t>(ChunkSize) : remaining;
+    if (start >= full) {
+        // Inactive splits leave scratch untouched. Merge reads only the valid prefix.
+        // An empty attention has no split to write, so the single-CTA path stores NaN here.
+        if constexpr (!SplitKV) {
+            store_nan(out + bh * static_cast<size_t>(D), D);
+        }
+        return;
+    }
+    const int64_t limit = SplitKV ? static_cast<int64_t>(ChunkSize) : full - start;
+    const int64_t remaining = full - start;
+    const int64_t seq_len = remaining > limit ? limit : remaining;
 
     const T* q_head = q + bh * static_cast<size_t>(D);
 
@@ -280,27 +318,37 @@ __global__ void decode_attention_fixed_kernel(const T* __restrict__ q, const T* 
     }
 }
 
-template <typename T, int D>
+// num_splits is the scratch stride, fixed from the K/V extent. active_splits is the loop bound.
+template <typename T, int D, int ChunkSize = kFlashDecodeChunkSize>
 __global__ void decode_attention_merge_kernel(const float* __restrict__ scratch,
-                                              T* __restrict__ out, int num_splits) {
+                                              T* __restrict__ out, int num_splits,
+                                              int64_t max_kv_len,
+                                              const int32_t* __restrict__ position_ids) {
     const int hq = blockIdx.x;
     const int b = blockIdx.y;
     constexpr int stride = D + 2;
     const size_t bh =
         static_cast<size_t>(b) * static_cast<size_t>(gridDim.x) + static_cast<size_t>(hq);
+    const int64_t full = get_kv_length(max_kv_len, position_ids, b);
+    const int active_splits = static_cast<int>((full + ChunkSize - 1) / ChunkSize);
+    if (active_splits == 0) {
+        store_nan(out + bh * static_cast<size_t>(D), D);
+        return;
+    }
 
     const float* src = scratch + bh * static_cast<size_t>(num_splits) * static_cast<size_t>(stride);
 
     extern __shared__ float alpha[];
 
     float m = -CUDART_INF_F;
-    for (int c = static_cast<int>(threadIdx.x); c < num_splits; c += blockDim.x) {
-        m = fmaxf(m, src[static_cast<size_t>(c) * static_cast<size_t>(stride)]);
+    for (int c = static_cast<int>(threadIdx.x); c < active_splits; c += blockDim.x) {
+        const float* p = src + static_cast<size_t>(c) * static_cast<size_t>(stride);
+        m = fmaxf(m, p[0]);
     }
     m = block_reduce_max<kBlockSize>(m);
 
     float l = 0.f;
-    for (int c = static_cast<int>(threadIdx.x); c < num_splits; c += blockDim.x) {
+    for (int c = static_cast<int>(threadIdx.x); c < active_splits; c += blockDim.x) {
         const float* p = src + static_cast<size_t>(c) * static_cast<size_t>(stride);
         const float a = expf(p[0] - m);
         alpha[c] = a;
@@ -312,7 +360,7 @@ __global__ void decode_attention_merge_kernel(const float* __restrict__ scratch,
 
     for (int d = static_cast<int>(threadIdx.x); d < D; d += blockDim.x) {
         float acc = 0.f;
-        for (int c = 0; c < num_splits; ++c) {
+        for (int c = 0; c < active_splits; ++c) {
             acc += alpha[c] * src[static_cast<size_t>(c) * static_cast<size_t>(stride) +
                                   static_cast<size_t>(2 + d)];
         }
@@ -327,7 +375,8 @@ size_t decode_attention_dynamic_shared_bytes(int64_t seq_len, int64_t head_dim) 
 }
 
 template <typename T, int D>
-void launch_decode_attention_fixed(const Tensor& q, const Tensor& k, const Tensor& v, Tensor& out) {
+void launch_decode_attention_fixed(const Tensor& q, const Tensor& k, const Tensor& v, Tensor& out,
+                                   const int32_t* position_ids) {
     const int64_t B = q.size(0);
     const int64_t Sk = k.size(1);
     const int64_t Hq = q.size(2);
@@ -344,12 +393,15 @@ void launch_decode_attention_fixed(const Tensor& q, const Tensor& k, const Tenso
         decode_attention_fixed_kernel<T, D, false>
             <<<batch_grid, kBlockSize, shared_bytes, stream>>>(
                 q.data<T>(), k.data<T>(), v.data<T>(), out.data<T>(), /*split_out=*/nullptr, Sk,
-                Hkv, G, scale, kv_batch_stride);
+                Hkv, G, scale, kv_batch_stride, position_ids);
         check_cuda(cudaGetLastError(), "decode_attention_fixed_kernel launch");
         return;
     }
 
     LLM_PROFILE_SCOPE("flash_decoding");
+    // TODO: grid is fixed to KV capacity so a captured graph can replay it. Partitions past
+    // the valid length return without writing scratch; merge reads only that prefix.
+    // If the extra CTAs show up, bucket graphs by KV length.
     const int P = static_cast<int>((Sk - 1) / kFlashDecodeChunkSize + 1);
     Tensor scratch({B, Hq, static_cast<int64_t>(P), D + 2}, DType::FP32, Device::Cuda);
 
@@ -361,24 +413,30 @@ void launch_decode_attention_fixed(const Tensor& q, const Tensor& k, const Tenso
     const dim3 grid(static_cast<unsigned>(Hq), static_cast<unsigned>(P), static_cast<unsigned>(B));
     decode_attention_fixed_kernel<T, D, true><<<grid, kBlockSize, split_shared, stream>>>(
         q.data<T>(), k.data<T>(), v.data<T>(), /*out=*/nullptr, scratch.data<float>(), Sk, Hkv, G,
-        scale, kv_batch_stride);
+        scale, kv_batch_stride, position_ids);
     check_cuda(cudaGetLastError(), "split attention launch");
 
     const dim3 merge_grid(static_cast<unsigned>(Hq), static_cast<unsigned>(B));
-    decode_attention_merge_kernel<T, D>
-        <<<merge_grid, kBlockSize, merge_shared, stream>>>(scratch.data<float>(), out.data<T>(), P);
+    decode_attention_merge_kernel<T, D><<<merge_grid, kBlockSize, merge_shared, stream>>>(
+        scratch.data<float>(), out.data<T>(), P, Sk, position_ids);
     check_cuda(cudaGetLastError(), "attention merge launch");
 }
 
 template <typename T>
-void launch_decode_attention(const Tensor& q, const Tensor& k, const Tensor& v, Tensor& out) {
+void launch_decode_attention(const Tensor& q, const Tensor& k, const Tensor& v, Tensor& out,
+                             const int32_t* position_ids) {
     const int64_t D = q.size(3);
     if (D == 64) {
-        launch_decode_attention_fixed<T, 64>(q, k, v, out);
+        launch_decode_attention_fixed<T, 64>(q, k, v, out, position_ids);
         return;
     }
     if (D == 128) {
-        launch_decode_attention_fixed<T, 128>(q, k, v, out);
+        launch_decode_attention_fixed<T, 128>(q, k, v, out, position_ids);
+        return;
+    }
+    // TODO: measure register pressure for D=256.
+    if (D == 256) {
+        launch_decode_attention_fixed<T, 256>(q, k, v, out, position_ids);
         return;
     }
 
@@ -388,19 +446,22 @@ void launch_decode_attention(const Tensor& q, const Tensor& k, const Tensor& v, 
     const int64_t Hkv = k.size(2);
     const int64_t G = Hq / Hkv;
     const float scale = 1.f / std::sqrt(static_cast<float>(D));
+    // Shared memory follows the K/V extent. On the graph path that extent is the cache capacity.
     const size_t shared_bytes = decode_attention_dynamic_shared_bytes(Sk, D);
     check_decode_attention_shared_memory(shared_bytes);
 
     cudaStream_t stream = get_cuda_context().stream();
     const dim3 grid(static_cast<unsigned>(Hq), 1, static_cast<unsigned>(B));
     decode_attention_kernel<T><<<grid, kBlockSize, shared_bytes, stream>>>(
-        q.data<T>(), k.data<T>(), v.data<T>(), out.data<T>(), Sk, Hkv, D, G, scale, k.stride(0));
+        q.data<T>(), k.data<T>(), v.data<T>(), out.data<T>(), Sk, Hkv, D, G, scale, k.stride(0),
+        position_ids);
     check_cuda(cudaGetLastError(), "decode_attention_kernel launch");
 }
 
 }  // namespace
 
-Tensor decode_attention(const Tensor& q, const Tensor& k, const Tensor& v) {
+Tensor decode_attention(const Tensor& q, const Tensor& k, const Tensor& v,
+                        const Tensor* position_ids) {
     LLM_PROFILE_FUNCTION();
 
     require_cuda_contiguous_floating(q, "q");
@@ -430,9 +491,18 @@ Tensor decode_attention(const Tensor& q, const Tensor& k, const Tensor& v) {
     if (!can_use_decode_attention(B, Sq, Sk, Hq, Hkv, D)) {
         throw std::invalid_argument("decode_attention preconditions not met");
     }
+    const int32_t* positions = nullptr;
+    if (position_ids != nullptr) {
+        require_cuda_contiguous(*position_ids, "position_ids");
+        if (position_ids->dtype() != DType::INT32 || position_ids->numel() != B) {
+            throw std::invalid_argument("decode_attention position_ids must be INT32[B]");
+        }
+        positions = position_ids->data<int32_t>();
+    }
 
     Tensor out({B, Sq, Hq, D}, q.dtype(), Device::Cuda);
-    dispatch_float(q.dtype(), [&]<typename T>() { launch_decode_attention<T>(q, k, v, out); });
+    dispatch_float(q.dtype(),
+                   [&]<typename T>() { launch_decode_attention<T>(q, k, v, out, positions); });
     return out;
 }
 

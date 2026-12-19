@@ -19,6 +19,14 @@ struct LayerKVCache {
 // Cache may be wider than S along the sequence axis. One 2D copy per tensor.
 void append_kv_cache(LayerKVCache& cache, const Tensor& k, const Tensor& v, int64_t past_len);
 
+// Write k/v[B,1,Hkv,D] at cache[:, position_ids[b], :, :]. The position lives on device
+// so a captured graph can replay this kernel as the position changes.
+void append_decode_kv_cache(LayerKVCache& cache, const Tensor& k, const Tensor& v,
+                            const Tensor& position_ids);
+
+// position_ids += 1. Used at the end of a captured decode step.
+void increment_position_ids_(Tensor& position_ids);
+
 class KVCache {
 public:
     KVCache(const ModelConfig& config, DType dtype, int64_t capacity, int64_t batch_size = 1);
@@ -33,6 +41,10 @@ public:
     int64_t capacity() const noexcept { return capacity_; }
 
     void reset() noexcept { length_ = 0; }
+
+    // Host bookkeeping for tokens already written. Decode graphs do not call this
+    // during capture; the generation loop advances it after each replay.
+    void advance(int64_t count);
 
 private:
     friend class Model;

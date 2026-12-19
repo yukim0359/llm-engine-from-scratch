@@ -228,9 +228,17 @@ TEST(KVCacheTest, GenerationEquivalence) {
         .eos_token_ids = std::vector<int32_t>{},
         .use_kv_cache = false,
     };
+    GenerationConfig with_graph{
+        .max_new_tokens = 5,
+        .eos_token_ids = std::vector<int32_t>{},
+        .use_kv_cache = true,
+        .use_cuda_graph = true,
+    };
 
     EXPECT_EQ(generate_greedy(model, prompt, with_cache),
               generate_greedy(model, prompt, without_cache));
+    EXPECT_EQ(generate_greedy(model, prompt, with_cache),
+              generate_greedy(model, prompt, with_graph));
 }
 
 TEST(KVCacheTest, CustomKVCacheCapacity) {
@@ -338,6 +346,40 @@ TYPED_TEST(KVCacheTest, BatchedDecodeEquivalence) {
         }
     }
     EXPECT_EQ(cache.length(), 4);
+}
+
+TEST(KVCacheTest, DecodeAppendUsesPosition) {
+    LayerKVCache layer;
+    constexpr int64_t B = 2;
+    constexpr int64_t capacity = 8;
+    constexpr int64_t Hkv = 2;
+    constexpr int64_t D = 4;
+    layer.key = Tensor({B, capacity, Hkv, D}, DType::FP32, Device::Cuda);
+    layer.value = Tensor({B, capacity, Hkv, D}, DType::FP32, Device::Cuda);
+
+    const auto k = random_vector<float>(static_cast<size_t>(B * Hkv * D), 7);
+    const auto v = random_vector<float>(static_cast<size_t>(B * Hkv * D), 8);
+    const std::vector<int32_t> positions = {1, 6};
+    append_decode_kv_cache(layer, Tensor::from_host({B, 1, Hkv, D}, k, Device::Cuda),
+                           Tensor::from_host({B, 1, Hkv, D}, v, Device::Cuda),
+                           Tensor::from_host({B, 1}, positions, Device::Cuda));
+
+    const auto key = layer.key.to_host<float>();
+    const auto value = layer.value.to_host<float>();
+    const size_t row = static_cast<size_t>(Hkv * D);
+    for (int64_t b = 0; b < B; ++b) {
+        const size_t dst = (static_cast<size_t>(b) * static_cast<size_t>(capacity) +
+                            static_cast<size_t>(positions[static_cast<size_t>(b)])) *
+                           row;
+        EXPECT_EQ(std::vector<float>(key.begin() + static_cast<std::ptrdiff_t>(dst),
+                                     key.begin() + static_cast<std::ptrdiff_t>(dst + row)),
+                  std::vector<float>(k.begin() + static_cast<std::ptrdiff_t>(b * row),
+                                     k.begin() + static_cast<std::ptrdiff_t>((b + 1) * row)));
+        EXPECT_EQ(std::vector<float>(value.begin() + static_cast<std::ptrdiff_t>(dst),
+                                     value.begin() + static_cast<std::ptrdiff_t>(dst + row)),
+                  std::vector<float>(v.begin() + static_cast<std::ptrdiff_t>(b * row),
+                                     v.begin() + static_cast<std::ptrdiff_t>((b + 1) * row)));
+    }
 }
 
 TEST(KVCacheTest, NoncontiguousAppend) {

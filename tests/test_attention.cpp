@@ -329,6 +329,80 @@ TEST(DecodeAttentionTest, BatchedStridedKV) {
 }
 
 template <typename T>
+void run_dynamic_kv_length_case(int64_t capacity, int64_t Sk, int64_t Hq, int64_t Hkv, int64_t D,
+                                uint32_t seed) {
+    constexpr int64_t B = 1;
+    constexpr int64_t Sq = 1;
+    SCOPED_TRACE(capacity);
+    SCOPED_TRACE(Sk);
+    SCOPED_TRACE(D);
+
+    const auto q_host = random_vector<T>(static_cast<size_t>(B * Sq * Hq * D), seed);
+    const auto k_full = random_vector<T>(static_cast<size_t>(B * capacity * Hkv * D), seed + 1);
+    const auto v_full = random_vector<T>(static_cast<size_t>(B * capacity * Hkv * D), seed + 2);
+    const size_t prefix = static_cast<size_t>(Sk * Hkv * D);
+    const auto expected = cpu_attention(
+        q_host,
+        std::vector<T>(k_full.begin(), k_full.begin() + static_cast<std::ptrdiff_t>(prefix)),
+        std::vector<T>(v_full.begin(), v_full.begin() + static_cast<std::ptrdiff_t>(prefix)), B, Sq,
+        Sk, Hq, Hkv, D, /*causal=*/true);
+
+    Tensor q = Tensor::from_host({B, Sq, Hq, D}, q_host, Device::Cuda);
+    Tensor k = Tensor::from_host({B, capacity, Hkv, D}, k_full, Device::Cuda);
+    Tensor v = Tensor::from_host({B, capacity, Hkv, D}, v_full, Device::Cuda);
+    Tensor pos =
+        Tensor::from_host({B, 1}, std::vector<int32_t>{static_cast<int32_t>(Sk - 1)}, Device::Cuda);
+    Tensor out = decode_attention(q, k, v, &pos);
+
+    expect_near_vec(out.template to_host<T>(), expected,
+                    attention_tolerances(DTypeTraits<T>::value));
+}
+
+TEST(DecodeAttentionTest, DynamicKVLength) {
+    // Capacity fixes the split grid. Valid length is shorter, so later splits are empty.
+    run_dynamic_kv_length_case<float>(300, 100, /*Hq=*/4, /*Hkv=*/2, 128, 11);
+    run_dynamic_kv_length_case<float>(512, 257, /*Hq=*/4, /*Hkv=*/2, 128, 12);
+    run_dynamic_kv_length_case<float>(32, 5, /*Hq=*/4, /*Hkv=*/2, 8, 13);
+    run_dynamic_kv_length_case<__half>(300, 100, /*Hq=*/4, /*Hkv=*/2, 64, 14);
+    run_dynamic_kv_length_case<float>(128, 40, /*Hq=*/4, /*Hkv=*/2, 256, 15);
+    run_dynamic_kv_length_case<float>(512, 257, /*Hq=*/4, /*Hkv=*/2, 256, 16);
+}
+
+TEST(DecodeAttentionTest, EmptyKVLengthIsNaN) {
+    auto check = [](int64_t capacity, int64_t D, int32_t position) {
+        SCOPED_TRACE(capacity);
+        SCOPED_TRACE(D);
+        SCOPED_TRACE(position);
+        constexpr int64_t B = 1;
+        constexpr int64_t Sq = 1;
+        constexpr int64_t Hq = 4;
+        constexpr int64_t Hkv = 2;
+        const size_t qn = static_cast<size_t>(Sq * Hq * D);
+        const size_t kvn = static_cast<size_t>(capacity * Hkv * D);
+        Tensor q = Tensor::from_host({B, Sq, Hq, D}, std::vector<float>(qn, 0.1f), Device::Cuda);
+        Tensor k =
+            Tensor::from_host({B, capacity, Hkv, D}, std::vector<float>(kvn, 0.2f), Device::Cuda);
+        Tensor v =
+            Tensor::from_host({B, capacity, Hkv, D}, std::vector<float>(kvn, 0.3f), Device::Cuda);
+        Tensor pos = Tensor::from_host({B, 1}, std::vector<int32_t>{position}, Device::Cuda);
+        Tensor out = decode_attention(q, k, v, &pos);
+        for (float value : out.to_host<float>()) {
+            EXPECT_TRUE(std::isnan(value));
+        }
+    };
+    check(32, 64, -1);
+    check(32, 64, 32);
+    check(512, 128, -1);
+    check(512, 128, 512);
+    check(32, 8, -1);
+    check(32, 8, 32);
+    check(32, 256, -1);
+    check(32, 256, 32);
+    check(512, 256, -1);
+    check(512, 256, 512);
+}
+
+template <typename T>
 void run_flash_case(int64_t B, int64_t Sq, int64_t Sk, int64_t Hq, int64_t Hkv, int64_t D,
                     bool causal = true, uint32_t seed = 0) {
     SCOPED_TRACE(B);

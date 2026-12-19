@@ -51,6 +51,16 @@ TEST(ArgmaxTest, SplitVocab) {
     EXPECT_EQ(argmax_last_dim(x).to_host<int32_t>(), (std::vector<int32_t>{10, 2500, -1}));
 }
 
+TEST(ArgmaxTest, WritesExistingTensor) {
+    const std::vector<float> host = {1.f, 3.f, 2.f, 0.f, 4.f, 1.f};
+    Tensor x = Tensor::from_host({2, 3}, host, Device::Cuda);
+    Tensor out({2}, DType::INT32, Device::Cuda);
+    const void* address = out.data();
+    argmax_last_dim_out(x, out);
+    EXPECT_EQ(out.data(), address);
+    EXPECT_EQ(out.to_host<int32_t>(), (std::vector<int32_t>{1, 1}));
+}
+
 TEST(ArgmaxTest, NonFiniteIndex) {
     const std::vector<float> host = {
         1.f, std::numeric_limits<float>::quiet_NaN(), 3.f, 0.f, 2.f, 5.f,

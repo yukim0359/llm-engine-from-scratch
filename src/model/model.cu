@@ -75,6 +75,18 @@ void Model::validate_kv_cache(const KVCache& cache) const {
     }
 }
 
+Tensor Model::compute_logits(const Tensor& x) const {
+    Tensor h;
+    {
+        LLM_PROFILE_SCOPE("final_rmsnorm");
+        h = rmsnorm(x, norm_, config_.rms_norm_eps);
+    }
+    {
+        LLM_PROFILE_SCOPE("lm_head");
+        return linear(h, lm_head_);
+    }
+}
+
 Tensor Model::forward(const Tensor& input_ids, const Tensor& position_ids, KVCache* cache,
                       bool last_token_only) const {
     LLM_PROFILE_FUNCTION();
@@ -119,22 +131,40 @@ Tensor Model::forward(const Tensor& input_ids, const Tensor& position_ids, KVCac
         x = x.narrow(1, x.size(1) - 1, 1).contiguous();
     }
 
-    {
-        LLM_PROFILE_SCOPE("final_rmsnorm");
-        x = rmsnorm(x, norm_, config_.rms_norm_eps);
-    }
-
-    Tensor logits;
-    {
-        LLM_PROFILE_SCOPE("lm_head");
-        logits = linear(x, lm_head_);
-    }
+    Tensor logits = compute_logits(x);
 
     if (cache) {
-        cache->length_ += S;
+        cache->advance(S);
     }
 
     return logits;
+}
+
+Tensor Model::decode(const Tensor& input_ids, const Tensor& position_ids, KVCache& cache) const {
+    LLM_PROFILE_FUNCTION();
+
+    require_cuda_contiguous(input_ids, "input_ids");
+    require_cuda_contiguous(position_ids, "position_ids");
+
+    if (input_ids.dtype() != DType::INT32 || position_ids.dtype() != DType::INT32) {
+        throw std::invalid_argument("input_ids and position_ids must be INT32");
+    }
+    if (input_ids.shape().size() != 2 || position_ids.shape() != input_ids.shape()) {
+        throw std::invalid_argument("decode expects input_ids/position_ids[B,1]");
+    }
+    if (input_ids.size(1) != 1 || input_ids.size(0) != cache.batch_size_) {
+        throw std::invalid_argument("decode batch or query length mismatch");
+    }
+
+    validate_kv_cache(cache);
+
+    auto x = embedding(input_ids, embed_tokens_);
+    for (size_t i = 0; i < layers_.size(); ++i) {
+        x = transformer_block(x, position_ids, layers_[i], config_, &cache.layers_[i],
+                              /*past_len=*/0, /*gpu_kv_length=*/true);
+    }
+
+    return compute_logits(x);
 }
 
 }  // namespace llm

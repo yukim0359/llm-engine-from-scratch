@@ -37,6 +37,7 @@ add_executable(engine_tests
   test_grouped_linear.cpp
   test_moe_combine.cpp
   test_moe.cpp
+  test_cuda_graph.cpp
 )
 
 target_link_libraries(engine_tests PRIVATE

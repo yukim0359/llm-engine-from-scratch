@@ -5,11 +5,92 @@
 #include <stdexcept>
 #include <vector>
 
+#include "llm/core/cuda_context.hpp"
+#include "llm/core/cuda_graph.hpp"
 #include "llm/core/profiler.hpp"
 #include "llm/model/kv_cache.hpp"
 #include "llm/ops/ops.hpp"
 
 namespace llm {
+
+namespace {
+
+TokenBatch generate_greedy_decode_graph(const Model& model, TokenSequence prompt,
+                                        const BatchTokenCallback& on_token, size_t num_steps,
+                                        const std::vector<int32_t>& eos_ids) {
+    KVCache cache = model.make_kv_cache(static_cast<int64_t>(prompt.size() + num_steps), 1);
+    TokenBatch output;
+    output.push_back(std::move(prompt));
+
+    Tensor sampled;
+    {
+        LLM_PROFILE_SCOPE("prefill");
+
+        const TokenSequence& tokens = output[0];
+        std::vector<int32_t> pos_host(tokens.size());
+        for (size_t i = 0; i < tokens.size(); ++i) {
+            pos_host[i] = static_cast<int32_t>(i);
+        }
+
+        Tensor ids;
+        Tensor pos;
+        {
+            LLM_PROFILE_SCOPE("input_transfer");
+            ids = Tensor::from_host({1, static_cast<int64_t>(tokens.size())}, tokens, Device::Cuda);
+            pos =
+                Tensor::from_host({1, static_cast<int64_t>(tokens.size())}, pos_host, Device::Cuda);
+        }
+
+        sampled = argmax_last_dim(model.forward(ids, pos, &cache, /*last_token_only=*/true));
+        const int32_t first = sampled.to_host<int32_t>().at(0);
+        if (first < 0) {
+            throw std::runtime_error("non-finite logits");
+        }
+        output[0].push_back(first);
+        if (on_token) {
+            on_token(0, first);
+        }
+        if (std::find(eos_ids.begin(), eos_ids.end(), first) != eos_ids.end() || num_steps == 1) {
+            return output;
+        }
+    }
+
+    const auto prompt_len = static_cast<int32_t>(cache.length());
+    Tensor decode_pos = Tensor::from_host({1, 1}, std::vector<int32_t>{prompt_len}, Device::Cuda);
+
+    CudaGraph graph;
+    const cudaStream_t stream = get_cuda_context().stream();
+    // Prefill has already warmed cuBLAS. Capture records the decode step; it does not run it.
+    {
+        LLM_PROFILE_SCOPE("decode_graph_capture");
+        graph.capture(stream, [&] {
+            Tensor logits = model.decode(sampled, decode_pos, cache);
+            argmax_last_dim_out(logits, sampled);
+            increment_position_ids_(decode_pos);
+        });
+    }
+
+    for (size_t step = 1; step < num_steps; ++step) {
+        LLM_PROFILE_SCOPE("decode_step");
+        graph.launch(stream);
+        const int32_t token = sampled.to_host<int32_t>().at(0);
+        if (token < 0) {
+            throw std::runtime_error("non-finite logits");
+        }
+        cache.advance(1);
+        output[0].push_back(token);
+        if (on_token) {
+            on_token(0, token);
+        }
+        if (std::find(eos_ids.begin(), eos_ids.end(), token) != eos_ids.end()) {
+            break;
+        }
+    }
+
+    return output;
+}
+
+}  // namespace
 
 TokenBatch generate_greedy_batch(const Model& model, TokenBatch prompts,
                                  const GenerationConfig& config,
@@ -41,8 +122,20 @@ TokenBatch generate_greedy_batch(const Model& model, TokenBatch prompts,
         return prompts;
     }
 
+    if (config.use_cuda_graph && !config.use_kv_cache) {
+        throw std::invalid_argument("use_cuda_graph requires use_kv_cache");
+    }
+    if (config.use_cuda_graph && batch != 1) {
+        throw std::invalid_argument("use_cuda_graph requires batch size 1");
+    }
+
     const std::vector<int32_t> eos_ids =
         config.eos_token_ids.value_or(model.config().eos_token_ids);
+    if (config.use_cuda_graph) {
+        return generate_greedy_decode_graph(model, std::move(prompts[0]), on_token, num_steps,
+                                            eos_ids);
+    }
+
     TokenBatch outputs = prompts;
     TokenBatch sequences = std::move(prompts);
     std::vector<uint8_t> finished(batch, 0);

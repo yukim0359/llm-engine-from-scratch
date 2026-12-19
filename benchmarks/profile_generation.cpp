@@ -30,13 +30,18 @@ std::vector<int32_t> make_prompt(size_t prompt_len, int32_t vocab_size, uint32_t
 }
 
 int main(int argc, char** argv) {
-    if (argc != 3) {
-        std::cerr << "Usage: profile_generation <model_dir> <prompt_len>\n";
+    if (argc != 3 && argc != 4) {
+        std::cerr << "Usage: profile_generation <model_dir> <prompt_len> [--cuda-graph]\n";
         return 1;
     }
 
     const std::string model_dir = argv[1];
     const size_t prompt_len = static_cast<size_t>(std::stoul(argv[2]));
+    const bool use_cuda_graph = argc == 4;
+    if (use_cuda_graph && std::string(argv[3]) != "--cuda-graph") {
+        std::cerr << "Usage: profile_generation <model_dir> <prompt_len> [--cuda-graph]\n";
+        return 1;
+    }
     constexpr size_t kOutputLen = 8;
     constexpr int kWarmup = 2;
 
@@ -48,28 +53,27 @@ int main(int argc, char** argv) {
     }
 
     const auto prompt = make_prompt(prompt_len, vocab_size, /*seed=*/42);
+    const GenerationConfig config{
+        .max_new_tokens = kOutputLen,
+        .eos_token_ids = std::vector<int32_t>{},
+        .use_kv_cache = true,
+        .use_cuda_graph = use_cuda_graph,
+    };
 
     for (int w = 0; w < kWarmup; ++w) {
-        (void)generate_greedy(model, prompt,
-                              {
-                                  .max_new_tokens = kOutputLen,
-                                  .eos_token_ids = std::vector<int32_t>{},
-                              });
+        (void)generate_greedy(model, prompt, config);
     }
 
     check_cuda(cudaStreamSynchronize(get_cuda_context().stream()), "warmup synchronize");
     check_cuda(cudaProfilerStart(), "profiler start");
 
-    auto result = generate_greedy(model, prompt,
-                                  {
-                                      .max_new_tokens = kOutputLen,
-                                      .eos_token_ids = std::vector<int32_t>{},
-                                  });
+    auto result = generate_greedy(model, prompt, config);
 
     check_cuda(cudaStreamSynchronize(get_cuda_context().stream()), "profile synchronize");
     check_cuda(cudaProfilerStop(), "profiler stop");
 
     std::cout << "profiled prompt_len=" << prompt_len
-              << " output_tokens=" << (result.size() - prompt.size()) << '\n';
+              << " output_tokens=" << (result.size() - prompt.size())
+              << " cuda_graph=" << (use_cuda_graph ? 1 : 0) << '\n';
     return 0;
 }

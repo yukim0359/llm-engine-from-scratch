@@ -14,6 +14,8 @@ struct GenerationConfig {
     // nullopt uses ModelConfig::eos_token_ids. An empty vector does not stop on EOS.
     std::optional<std::vector<int32_t>> eos_token_ids;
     bool use_kv_cache = true;
+    // Ignored unless use_kv_cache is set.
+    bool use_cuda_graph = false;
 };
 
 using TokenCallback = std::function<void(int32_t)>;
