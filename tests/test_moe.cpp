@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "llm/model/model.hpp"
+#include "llm/ops/ops.hpp"
 #include "test_utils.hpp"
 
 namespace {
@@ -125,6 +126,49 @@ TEST(MoeTest, MatchesReference) {
     Tensor y = moe(x, weights, config);
     ASSERT_EQ(y.shape(), (std::vector<int64_t>{B, S, C}));
     expect_near_vec(y.to_host<float>(), expected);
+}
+
+TEST(MoeTest, GroupedGemmMatchesIndexed) {
+    constexpr int64_t B = 1;
+    constexpr int64_t S = 128;
+    constexpr int64_t C = 8;
+    constexpr int64_t E = 4;
+    constexpr int64_t K = 2;
+    constexpr int64_t I = 8;
+
+    const auto x_host = random_vector<__nv_bfloat16>(static_cast<size_t>(B * S * C), 21);
+    const auto router = random_vector<__nv_bfloat16>(static_cast<size_t>(E * C), 22);
+    const auto gate_up = random_vector<__nv_bfloat16>(static_cast<size_t>(E * 2 * I * C), 23);
+    const auto down = random_vector<__nv_bfloat16>(static_cast<size_t>(E * C * I), 24);
+
+    MoEWeights weights;
+    weights.router = Tensor::from_host({E, C}, router, Device::Cuda);
+    weights.gate_up_proj = Tensor::from_host({E, 2 * I, C}, gate_up, Device::Cuda);
+    weights.down_proj = Tensor::from_host({E, C, I}, down, Device::Cuda);
+    Tensor x = Tensor::from_host({B, S, C}, x_host, Device::Cuda);
+
+    MoEConfig config;
+    config.num_experts = E;
+    config.num_experts_per_tok = K;
+    config.intermediate_size = I;
+    config.norm_topk_prob = true;
+
+    const int64_t M = B * S;
+    const Tensor flat = x.view({M, C});
+    const RoutingResult route = moe_route(linear(flat, weights.router), K, true);
+    const Tensor indexed_gate_up = indexed_linear(flat, weights.gate_up_proj, route.expert_ids);
+    const Tensor indexed_hidden = swiglu(indexed_gate_up);
+    const Tensor expert_out = indexed_linear(indexed_hidden, weights.down_proj, route.expert_ids);
+    const Tensor indexed = moe_combine(expert_out, route.weights);
+    const auto indexed_host = indexed.to_host<__nv_bfloat16>();
+    std::vector<double> expected(indexed_host.size());
+    for (size_t i = 0; i < indexed_host.size(); ++i) {
+        expected[i] = to_f32(indexed_host[i]);
+    }
+
+    Tensor y = moe(x, weights, config);
+    ASSERT_EQ(y.shape(), (std::vector<int64_t>{B, S, C}));
+    expect_near_vec(y.to_host<__nv_bfloat16>(), expected);
 }
 
 }  // namespace

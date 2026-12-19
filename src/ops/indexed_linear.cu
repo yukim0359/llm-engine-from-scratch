@@ -119,7 +119,7 @@ Tensor indexed_linear(const Tensor& x, const Tensor& weights, const Tensor& indi
 
     // Row-major y = W @ x is column-major C[N,1] = W_cm^T @ x_cm.
     // Stored weight [N, C] is column-major [C, N].
-    // TODO: grouped GEMM. GemmBatchedEx runs one small GEMM per assignment.
+    // Large token counts use grouped_linear. This path is one GEMM per assignment.
     const float alpha = 1.f;
     const float beta = 0.f;
     const cudaDataType_t dtype = to_cuda_dtype(x.dtype());

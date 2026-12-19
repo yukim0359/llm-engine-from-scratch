@@ -78,9 +78,38 @@ RoutingResult moe_route(const Tensor& logits, int64_t top_k, bool normalize);
 // All expert indices must be in [0, E). Index bounds are not checked.
 Tensor indexed_linear(const Tensor& x, const Tensor& weights, const Tensor& indices);
 
+// Packs token rows by expert.
+// x[M, C], expert_ids[M, K] INT32 -> packed_x[M*K, C].
+// expert_offsets[E+1] is the exclusive prefix sum of per-expert counts.
+// assignment_to_slot[M, K] maps each assignment to its packed row.
+// Expert ids must be in [0, E). Bounds are not checked.
+// Order within an expert is unspecified.
+struct MoEDispatchResult {
+    Tensor packed_x;            // [M*K, C], same dtype as x
+    Tensor expert_offsets;      // [E+1], INT32
+    Tensor assignment_to_slot;  // [M, K], INT32
+};
+MoEDispatchResult moe_dispatch(const Tensor& x, const Tensor& expert_ids, int64_t num_experts);
+
+// Grouped GEMM: for each expert, Y_e = X_e @ W_e^T.
+// x[A, C], weights[E, N, C], expert_offsets[E+1] INT32 -> [A, N].
+// offsets[E] == A. Empty experts (offsets[e] == offsets[e+1]) are allowed.
+// FP16/BF16 with FP32 accumulate. C and N must be multiples of 8, and the base
+// pointers of x and weights must be 16-byte aligned.
+// weights[E, N, C] can be the B operand for dtype. The activation is checked
+// by grouped_linear.
+bool supports_grouped_linear(const Tensor& weights, DType dtype);
+Tensor grouped_linear(const Tensor& x, const Tensor& weights, const Tensor& expert_offsets);
+
 // y[m] = sum_k weights[m, k] * expert_out[m, k]. FP32 accumulate.
 // expert_out[M, K, C], weights[M, K] -> [M, C].
 Tensor moe_combine(const Tensor& expert_out, const Tensor& weights);
+
+// y[m, c] = sum_k weights[m, k] * expert_out[slot[m, k], c]. FP32 accumulate.
+// expert_out[M*K, C], weights[M, K], assignment_to_slot[M, K] INT32 -> [M, C].
+// Slots must be in [0, M*K). Bounds are not checked.
+Tensor grouped_moe_combine(const Tensor& expert_out, const Tensor& weights,
+                           const Tensor& assignment_to_slot);
 
 // Prefill FlashAttention (WMMA + online softmax). FP16/BF16 and D=64/128 only.
 Tensor flash_attention(const Tensor& q, const Tensor& k, const Tensor& v, bool causal = true);

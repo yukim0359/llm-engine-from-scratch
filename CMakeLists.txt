@@ -41,6 +41,15 @@ set(SPM_BUILD_TEST OFF CACHE BOOL "" FORCE)
 set(SPM_ENABLE_TCMALLOC OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(sentencepiece)
 
+FetchContent_Declare(
+  cutlass
+  GIT_REPOSITORY https://github.com/NVIDIA/cutlass.git
+  GIT_TAG v3.9.2
+  GIT_SHALLOW TRUE
+  SOURCE_SUBDIR include
+)
+FetchContent_MakeAvailable(cutlass)
+
 include(cmake/HuggingFaceTokenizer.cmake)
 
 add_library(engine
@@ -62,6 +71,8 @@ add_library(engine
   src/ops/argmax.cu
   src/ops/moe_route.cu
   src/ops/indexed_linear.cu
+  src/ops/moe_dispatch.cu
+  src/ops/grouped_linear.cu
   src/ops/moe_combine.cu
   src/ops/decode_attention.cu
   src/ops/flash_attention.cu
@@ -79,6 +90,12 @@ add_library(engine
 target_include_directories(engine PUBLIC
   include
   ${sentencepiece_SOURCE_DIR}/src
+)
+target_include_directories(engine SYSTEM PRIVATE
+  ${cutlass_SOURCE_DIR}/include
+)
+set_source_files_properties(src/ops/grouped_linear.cu PROPERTIES
+  COMPILE_OPTIONS "--expt-relaxed-constexpr"
 )
 target_link_libraries(engine
   PUBLIC

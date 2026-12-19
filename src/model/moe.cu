@@ -8,6 +8,18 @@
 
 namespace llm {
 
+namespace {
+
+constexpr int64_t kGroupedGemmMinTokens = 128;
+
+bool use_grouped_gemm(const Tensor& x, const MoEWeights& w) {
+    return x.size(0) >= kGroupedGemmMinTokens &&
+           supports_grouped_linear(w.gate_up_proj, x.dtype()) &&
+           supports_grouped_linear(w.down_proj, x.dtype());
+}
+
+}  // namespace
+
 Tensor moe(const Tensor& x, const MoEWeights& w, const MoEConfig& config) {
     LLM_PROFILE_FUNCTION();
 
@@ -34,6 +46,15 @@ Tensor moe(const Tensor& x, const MoEWeights& w, const MoEConfig& config) {
     const Tensor logits = linear(flat, w.router);
     const RoutingResult route =
         moe_route(logits, config.num_experts_per_tok, config.norm_topk_prob);
+    if (use_grouped_gemm(flat, w)) {
+        const MoEDispatchResult dispatch = moe_dispatch(flat, route.expert_ids, config.num_experts);
+        const Tensor gate_up =
+            grouped_linear(dispatch.packed_x, w.gate_up_proj, dispatch.expert_offsets);
+        const Tensor hidden = swiglu(gate_up);
+        const Tensor expert_out = grouped_linear(hidden, w.down_proj, dispatch.expert_offsets);
+        return grouped_moe_combine(expert_out, route.weights, dispatch.assignment_to_slot)
+            .view({B, S, C});
+    }
     const Tensor gate_up = indexed_linear(flat, w.gate_up_proj, route.expert_ids);
     const Tensor hidden = swiglu(gate_up);
     const Tensor expert_out = indexed_linear(hidden, w.down_proj, route.expert_ids);
