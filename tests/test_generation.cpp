@@ -148,8 +148,8 @@ TEST(GenerationTest, CudaGraphRejectsUnsupportedConfig) {
         .use_kv_cache = true,
         .use_cuda_graph = true,
     };
-    EXPECT_THROW(generate_greedy_batch(model, {{1, 2, 3}, {4, 5, 6}}, config),
-                 std::invalid_argument);
+    const TokenBatch prompts = {{1, 2, 3}, {4, 5, 6}};
+    EXPECT_THROW(generate_greedy_batch(model, prompts, config), std::invalid_argument);
 
     config.use_kv_cache = false;
     EXPECT_THROW(generate_greedy(model, {1, 2, 3}, config), std::invalid_argument);
@@ -158,8 +158,10 @@ TEST(GenerationTest, CudaGraphRejectsUnsupportedConfig) {
 TEST(GenerationTest, UnequalPromptLengths) {
     const auto cfg = tiny_config(/*layers=*/1);
     Model model = make_model<float>(cfg, /*seed=*/65);
-    EXPECT_THROW(generate_greedy_batch(model, {{1, 2}, {3}}), std::invalid_argument);
-    EXPECT_THROW(generate_greedy_batch(model, {}), std::invalid_argument);
+    const TokenBatch unequal = {{1, 2}, {3}};
+    const TokenBatch empty;
+    EXPECT_THROW(generate_greedy_batch(model, unequal), std::invalid_argument);
+    EXPECT_THROW(generate_greedy_batch(model, empty), std::invalid_argument);
 }
 
 TEST(GenerationTest, EmptyPrompt) {
