@@ -2,6 +2,7 @@
 
 #include <utility>
 
+#include "llm/core/quantized_weight.hpp"
 #include "llm/core/tensor.hpp"
 
 namespace llm {
@@ -14,6 +15,26 @@ inline constexpr int64_t kDecodeAttentionMaxSeqLen = 65536;
 // y = x @ W^T (+ b). weight is [N, K] (PyTorch nn.Linear). nullptr bias skips the add.
 // FP32 / FP16 / BF16; cuBLASLt matmul with FP32 accumulate; bias fused via EPILOGUE_BIAS.
 Tensor linear(const Tensor& x, const Tensor& weight, const Tensor* bias = nullptr);
+
+// Dequantize to x.dtype(), then the dense linear above.
+Tensor linear(const Tensor& x, const Int4Weight& weight, const Tensor* bias = nullptr);
+
+// Dispatches on the dense or INT4 alternative. The choice is made on the host.
+Tensor linear(const Tensor& x, const LinearWeight& weight, const Tensor* bias = nullptr);
+
+// qzeros packing. V1 stores each zero point minus 1. V2 stores the zero point.
+enum class GPTQFormat { V1, V2 };
+
+// Transpose a symmetric GPTQ linear into runtime Int4Weight.
+// qweight is INT32 [..., C/8, N], qzeros is INT32 [..., C/group_size, N/8],
+// scales is FP16/BF16 [..., C/group_size, N], and g_idx is INT32 [C] or [..., C].
+// group_size must be 128. Every decoded zero point must be 8, and g_idx[c] must be
+// c / group_size. The check runs at load time.
+Int4Weight repack_gptq(const Tensor& qweight, const Tensor& qzeros, const Tensor& scales,
+                       const Tensor& g_idx, int64_t group_size, GPTQFormat format);
+
+// Expand signed packed INT4 to a dense [..., N, C] tensor. One thread owns one word.
+Tensor dequantize_int4(const Int4Weight& weight, DType dtype);
 
 // y_i = x_i / sqrt(mean(x^2) + eps) * weight_i over the last dim. FP32 accumulate.
 Tensor rmsnorm(const Tensor& x, const Tensor& weight, float eps = 1e-6f);

@@ -11,7 +11,7 @@
 namespace llm {
 
 Model::Model(ModelConfig config, Tensor embed_tokens, std::vector<TransformerBlockWeights> layers,
-             Tensor norm, Tensor lm_head)
+             Tensor norm, LinearWeight lm_head)
     : config_(std::move(config)),
       embed_tokens_(std::move(embed_tokens)),
       layers_(std::move(layers)),
@@ -29,7 +29,7 @@ Model::Model(ModelConfig config, Tensor embed_tokens, std::vector<TransformerBlo
 
     require_weight(embed_tokens_, "embed_tokens", {V, C}, dtype);
     require_weight(norm_, "norm", {C}, dtype);
-    require_weight(lm_head_, "lm_head", {V, C}, dtype);
+    require_linear_weight(lm_head_, "lm_head", V, C, dtype);
 
     for (const auto& layer : layers_) {
         validate_block_weights(layer, config_, dtype);

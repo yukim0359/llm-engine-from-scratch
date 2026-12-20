@@ -1,4 +1,5 @@
 #include <stdexcept>
+#include <variant>
 
 #include "llm/core/checked_cast.hpp"
 #include "llm/core/cuda_check.hpp"
@@ -139,6 +140,10 @@ Tensor linear(const Tensor& x, const Tensor& weight, const Tensor* bias) {
     // TODO: optional CUBLAS_COMPUTE_32F_FAST_TF32 for FP32 on Hopper.
     linear_gemm_lt(y, x, weight, bias, M, N, K, dtype, ctx.stream());
     return y;
+}
+
+Tensor linear(const Tensor& x, const LinearWeight& weight, const Tensor* bias) {
+    return std::visit([&](const auto& w) { return linear(x, w, bias); }, weight);
 }
 
 }  // namespace llm

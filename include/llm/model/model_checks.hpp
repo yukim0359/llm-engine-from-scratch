@@ -19,6 +19,9 @@ inline void validate_config(const ModelConfig& config) {
     if (config.hidden_size <= 0 || config.intermediate_size <= 0 || config.vocab_size <= 0) {
         throw std::invalid_argument("model config sizes must be positive");
     }
+    if (config.intermediate_size > std::numeric_limits<int64_t>::max() / 2) {
+        throw std::invalid_argument("mlp projection rows overflow");
+    }
     if (config.num_attention_heads <= 0 || config.num_key_value_heads <= 0 ||
         config.head_dim <= 0) {
         throw std::invalid_argument("model config head dims must be positive");
@@ -54,6 +57,9 @@ inline void validate_config(const ModelConfig& config) {
         if (moe.num_experts <= 0 || moe.intermediate_size <= 0) {
             throw std::invalid_argument("moe sizes must be positive");
         }
+        if (moe.intermediate_size > std::numeric_limits<int64_t>::max() / 2) {
+            throw std::invalid_argument("moe projection rows overflow");
+        }
         if (moe.num_experts_per_tok <= 0 || moe.num_experts_per_tok > moe.num_experts) {
             throw std::invalid_argument("num_experts_per_tok must be in (0, num_experts]");
         }
@@ -71,6 +77,21 @@ inline void require_weight(const Tensor& t, const char* name, const std::vector<
     }
 }
 
+inline void require_linear_weight(const LinearWeight& weight, const char* name, int64_t N,
+                                  int64_t C, DType activation_dtype) {
+    if (const auto* dense = std::get_if<Tensor>(&weight)) {
+        require_weight(*dense, name, {N, C}, activation_dtype);
+        return;
+    }
+
+    const auto& quantized = std::get<Int4Weight>(weight);
+    require_int4_weight(quantized, name);
+    if (N <= 0 || C <= 0 || C % quantized.group_size != 0 ||
+        quantized.packed.shape() != std::vector<int64_t>{N, C / kInt4ValuesPerWord}) {
+        throw std::invalid_argument(std::string(name) + " shape mismatch");
+    }
+}
+
 inline void validate_block_weights(const TransformerBlockWeights& w, const ModelConfig& config,
                                    DType dtype) {
     const int64_t C = config.hidden_size;
@@ -79,8 +100,8 @@ inline void validate_block_weights(const TransformerBlockWeights& w, const Model
     const int64_t KV = config.num_key_value_heads * config.head_dim;
 
     require_weight(w.input_layernorm, "input_layernorm", {C}, dtype);
-    require_weight(w.attention.qkv_proj, "qkv_proj", {Q + 2 * KV, C}, dtype);
-    require_weight(w.attention.o_proj, "o_proj", {C, Q}, dtype);
+    require_linear_weight(w.attention.qkv_proj, "qkv_proj", Q + 2 * KV, C, dtype);
+    require_linear_weight(w.attention.o_proj, "o_proj", C, Q, dtype);
     if (config.qk_norm) {
         if (!w.attention.qk_norm) {
             throw std::invalid_argument("qk_norm weights are required");
@@ -102,8 +123,8 @@ inline void validate_block_weights(const TransformerBlockWeights& w, const Model
         require_weight(moe->gate_up_proj, "gate_up_proj", {E, 2 * expert_i, C}, dtype);
         require_weight(moe->down_proj, "down_proj", {E, C, expert_i}, dtype);
     } else if (const auto* mlp = std::get_if<MLPWeights>(&w.mlp)) {
-        require_weight(mlp->gate_up_proj, "gate_up_proj", {2 * I, C}, dtype);
-        require_weight(mlp->down_proj, "down_proj", {C, I}, dtype);
+        require_linear_weight(mlp->gate_up_proj, "gate_up_proj", 2 * I, C, dtype);
+        require_linear_weight(mlp->down_proj, "down_proj", C, I, dtype);
     } else {
         throw std::invalid_argument("dense mlp weights are required");
     }

@@ -61,6 +61,9 @@ add_library(engine
   src/core/tensor_cast.cu
   src/core/tensor_contiguous.cu
   src/ops/linear.cu
+  src/ops/linear_int4.cu
+  src/ops/gptq_repack.cu
+  src/ops/dequantize_int4.cu
   src/ops/rmsnorm.cu
   src/ops/elementwise.cu
   src/ops/embedding.cu

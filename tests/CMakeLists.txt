@@ -12,6 +12,9 @@ FetchContent_MakeAvailable(googletest)
 add_executable(engine_tests
   test_tensor.cpp
   test_linear.cpp
+  test_linear_weight.cpp
+  test_gptq_repack.cpp
+  test_dequantize_int4.cpp
   test_rmsnorm.cpp
   test_add_rmsnorm.cpp
   test_elementwise.cpp

@@ -5,6 +5,7 @@
 #include <variant>
 #include <vector>
 
+#include "llm/core/quantized_weight.hpp"
 #include "llm/core/tensor.hpp"
 #include "llm/model/kv_cache.hpp"
 
@@ -47,14 +48,14 @@ struct QKNormWeights {
 };
 
 struct AttentionWeights {
-    Tensor qkv_proj;  // [Hq*D + 2*Hkv*D, C]
-    Tensor o_proj;    // [C, Hq*D]
+    LinearWeight qkv_proj;  // logical [Hq*D + 2*Hkv*D, C]
+    LinearWeight o_proj;    // logical [C, Hq*D]
     std::optional<QKNormWeights> qk_norm;
 };
 
 struct MLPWeights {
-    Tensor gate_up_proj;  // [2I, C]
-    Tensor down_proj;     // [C, I]
+    LinearWeight gate_up_proj;  // logical [2I, C]
+    LinearWeight down_proj;     // logical [C, I]
 };
 
 struct MoEWeights {
@@ -90,7 +91,7 @@ Tensor transformer_block(const Tensor& x, const Tensor& position_ids,
 class Model {
 public:
     Model(ModelConfig config, Tensor embed_tokens, std::vector<TransformerBlockWeights> layers,
-          Tensor norm, Tensor lm_head);
+          Tensor norm, LinearWeight lm_head);
 
     const ModelConfig& config() const noexcept { return config_; }
 
@@ -115,7 +116,7 @@ private:
     Tensor embed_tokens_;
     std::vector<TransformerBlockWeights> layers_;
     Tensor norm_;
-    Tensor lm_head_;
+    LinearWeight lm_head_;
 };
 
 }  // namespace llm
