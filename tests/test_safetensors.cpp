@@ -70,6 +70,18 @@ TEST(SafetensorsTest, LoadBF16) {
     fs::remove(path);
 }
 
+TEST(SafetensorsTest, LoadINT32) {
+    const std::vector<int32_t> values = {1, -2, 3, 4, 5, 6};
+    const auto path =
+        write_safetensors("st_i32.safetensors", {make_host_tensor("qweight", {2, 3}, values)});
+
+    Tensor t = SafetensorsFile(path).load("qweight");
+    EXPECT_EQ(t.shape(), (std::vector<int64_t>{2, 3}));
+    EXPECT_EQ(t.dtype(), DType::INT32);
+    EXPECT_EQ(t.to_host<int32_t>(), values);
+    fs::remove(path);
+}
+
 TEST(SafetensorsTest, MultipleTensors) {
     std::vector<float> a_vals = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
     std::vector<__half> b_vals(8);

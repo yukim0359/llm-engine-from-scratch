@@ -43,6 +43,8 @@ TEST(SafetensorsCheckpointTest, SingleFile) {
     write_safetensors_at(dir / "model.safetensors", {make_host_tensor("w", {2, 2}, values)});
 
     SafetensorsCheckpoint ckpt(dir);
+    EXPECT_TRUE(ckpt.contains("w"));
+    EXPECT_FALSE(ckpt.contains("missing"));
     EXPECT_EQ(ckpt.load("w").to_host<float>(), values);
     fs::remove_all(dir);
 }
@@ -59,6 +61,9 @@ TEST(SafetensorsCheckpointTest, ShardedCheckpoint) {
                      });
 
     SafetensorsCheckpoint ckpt(dir);
+    EXPECT_TRUE(ckpt.contains("a"));
+    EXPECT_TRUE(ckpt.contains("b"));
+    EXPECT_FALSE(ckpt.contains("missing"));
     EXPECT_EQ(ckpt.load("a").to_host<float>(), a);
     EXPECT_EQ(ckpt.load("b").to_host<float>(), b);
     fs::remove_all(dir);

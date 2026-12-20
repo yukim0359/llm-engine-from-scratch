@@ -71,6 +71,104 @@ int32_t parse_token_id(const nlohmann::json& value) {
     return static_cast<int32_t>(id);
 }
 
+bool require_bool(const nlohmann::json& value, const char* name) {
+    if (!value.is_boolean()) {
+        throw std::invalid_argument(std::string(name) + " must be a boolean");
+    }
+    return value.get<bool>();
+}
+
+GPTQConfig parse_gptq_config(const nlohmann::json& j) {
+    if (j.at("quant_method").get<std::string>() != "gptq") {
+        throw std::invalid_argument("unsupported quantization method");
+    }
+    if (parse_nonnegative_int64(j.at("bits")) != 4) {
+        throw std::invalid_argument("GPTQ requires 4 bits");
+    }
+    const int64_t group_size = parse_nonnegative_int64(j.at("group_size"));
+    if (group_size != kInt4SupportedGroupSize) {
+        throw std::invalid_argument("unsupported GPTQ group size");
+    }
+    if (!require_bool(j.at("sym"), "sym")) {
+        throw std::invalid_argument("asymmetric GPTQ is not supported");
+    }
+    if (require_bool(j.at("desc_act"), "desc_act")) {
+        throw std::invalid_argument("GPTQ act-order is not supported");
+    }
+    if (j.value("pack_dtype", std::string{"int32"}) != "int32") {
+        throw std::invalid_argument("GPTQ requires INT32 packing");
+    }
+    if (j.contains("dynamic") && !j.at("dynamic").is_null()) {
+        const auto& dynamic = j.at("dynamic");
+        const bool empty = (dynamic.is_object() || dynamic.is_array()) && dynamic.empty();
+        if (!empty) {
+            throw std::invalid_argument("per-layer GPTQ config is not supported");
+        }
+    }
+    if (j.contains("hyb_act") && !j.at("hyb_act").is_null()) {
+        const auto& hyb_act = j.at("hyb_act");
+        if (!hyb_act.is_boolean() || hyb_act.get<bool>()) {
+            throw std::invalid_argument("GPTQ hyb_act is not supported");
+        }
+    }
+
+    const auto checkpoint_format = j.value("checkpoint_format", std::string{"gptq"});
+    GPTQFormat format = GPTQFormat::V1;
+    if (checkpoint_format == "gptq") {
+        format = GPTQFormat::V1;
+    } else if (checkpoint_format == "gptq_v2") {
+        format = GPTQFormat::V2;
+    } else {
+        throw std::invalid_argument("unsupported GPTQ checkpoint format");
+    }
+    return GPTQConfig{group_size, format};
+}
+
+std::optional<GPTQConfig> read_gptq_file(const std::filesystem::path& path) {
+    if (!std::filesystem::exists(path)) {
+        return std::nullopt;
+    }
+    std::ifstream file(path);
+    if (!file) {
+        throw std::runtime_error("failed to open config: " + path.string());
+    }
+    nlohmann::json j;
+    file >> j;
+    if (!j.is_object()) {
+        throw std::invalid_argument("GPTQ config must be an object");
+    }
+    return parse_gptq_config(j);
+}
+
+void accept_gptq_config(std::optional<GPTQConfig>& parsed, const GPTQConfig& config) {
+    if (parsed && *parsed != config) {
+        throw std::invalid_argument("GPTQ config mismatch");
+    }
+    parsed = config;
+}
+
+// config.json, then quantize_config.json, then the older quant_config.json.
+// Every present config must describe the same runtime GPTQ format.
+std::optional<GPTQConfig> load_quantization_config(const nlohmann::json& model_json,
+                                                   const std::filesystem::path& model_dir) {
+    std::optional<GPTQConfig> parsed;
+    if (model_json.contains("quantization_config") &&
+        !model_json.at("quantization_config").is_null()) {
+        const auto& quantization = model_json.at("quantization_config");
+        if (!quantization.is_object()) {
+            throw std::invalid_argument("GPTQ config must be an object");
+        }
+        accept_gptq_config(parsed, parse_gptq_config(quantization));
+    }
+    if (const auto sidecar = read_gptq_file(model_dir / "quantize_config.json")) {
+        accept_gptq_config(parsed, *sidecar);
+    }
+    if (const auto legacy = read_gptq_file(model_dir / "quant_config.json")) {
+        accept_gptq_config(parsed, *legacy);
+    }
+    return parsed;
+}
+
 std::vector<int32_t> parse_eos_token_ids(const nlohmann::json& value) {
     if (value.is_number_integer()) {
         return {parse_token_id(value)};
@@ -171,7 +269,12 @@ CheckpointConfig load_config(const std::filesystem::path& path) {
 
     validate_config(c);
 
-    return CheckpointConfig{c, j.value("tie_word_embeddings", false)};
+    CheckpointConfig result{c, j.value("tie_word_embeddings", false), std::nullopt};
+    result.gptq = load_quantization_config(j, path.parent_path());
+    if (result.gptq && c.moe) {
+        throw std::invalid_argument("quantized MoE is not supported yet");
+    }
+    return result;
 }
 
 void apply_generation_config(ModelConfig& config, const std::filesystem::path& path) {

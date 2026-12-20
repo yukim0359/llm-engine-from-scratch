@@ -36,6 +36,7 @@ public:
     explicit SafetensorsCheckpoint(const std::filesystem::path& dir);
 
     Tensor load(const std::string& name) const;
+    bool contains(const std::string& name) const;
 
 private:
     // For unsharded checkpoints.

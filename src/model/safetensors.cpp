@@ -326,6 +326,13 @@ SafetensorsCheckpoint::SafetensorsCheckpoint(const std::filesystem::path& dir) {
     }
 }
 
+bool SafetensorsCheckpoint::contains(const std::string& name) const {
+    if (single_file_) {
+        return single_file_->contains(name);
+    }
+    return weight_map_.find(name) != weight_map_.end();
+}
+
 Tensor SafetensorsCheckpoint::load(const std::string& name) const {
     if (single_file_) {
         return single_file_->load(name);

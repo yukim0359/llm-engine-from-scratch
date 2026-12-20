@@ -8,51 +8,84 @@
 #include "llm/model/model_checks.hpp"
 #include "llm/model/safetensors.hpp"
 #include "llm/model/weight_utils.hpp"
+#include "llm/ops/ops.hpp"
 
 namespace llm {
 
 namespace {
 
-template <typename Loader>
-AttentionWeights load_attention_weights(const Loader& load, const std::string& prefix,
+LinearWeight load_linear_weight(const SafetensorsCheckpoint& file, const std::string& prefix,
+                                const std::optional<GPTQConfig>& gptq, DType dtype) {
+    const bool has_dense = file.contains(prefix + ".weight");
+    const bool has_qweight = file.contains(prefix + ".qweight");
+    const bool has_qzeros = file.contains(prefix + ".qzeros");
+    const bool has_scales = file.contains(prefix + ".scales");
+    const bool has_g_idx = file.contains(prefix + ".g_idx");
+    const bool any_quantized = has_qweight || has_qzeros || has_scales || has_g_idx;
+
+    if (has_dense && any_quantized) {
+        throw std::invalid_argument("ambiguous linear weight: " + prefix);
+    }
+    if (any_quantized) {
+        if (!gptq) {
+            throw std::invalid_argument("GPTQ config is required");
+        }
+        if (!has_qweight || !has_qzeros || !has_scales || !has_g_idx) {
+            throw std::invalid_argument("incomplete GPTQ weight: " + prefix);
+        }
+        return repack_gptq(file.load(prefix + ".qweight"), file.load(prefix + ".qzeros"),
+                           file.load(prefix + ".scales"), file.load(prefix + ".g_idx"),
+                           gptq->group_size, gptq->format);
+    }
+    if (has_dense) {
+        Tensor weight = file.load(prefix + ".weight");
+        require_floating(weight, "weight");
+        return weight.to(dtype);
+    }
+    throw std::invalid_argument("missing linear weight: " + prefix);
+}
+
+template <typename DenseLoader, typename LinearLoader>
+AttentionWeights load_attention_weights(const DenseLoader& load_dense,
+                                        const LinearLoader& load_linear, const std::string& prefix,
                                         const ModelConfig& config, DType dtype) {
     const int64_t C = config.hidden_size;
     const int64_t Q = config.num_attention_heads * config.head_dim;
     const int64_t KV = config.num_key_value_heads * config.head_dim;
 
-    Tensor q = load(prefix + "q_proj.weight");
-    Tensor k = load(prefix + "k_proj.weight");
-    Tensor v = load(prefix + "v_proj.weight");
-    require_weight(q, "q_proj", {Q, C}, dtype);
-    require_weight(k, "k_proj", {KV, C}, dtype);
-    require_weight(v, "v_proj", {KV, C}, dtype);
+    LinearWeight q = load_linear(prefix + "q_proj");
+    LinearWeight k = load_linear(prefix + "k_proj");
+    LinearWeight v = load_linear(prefix + "v_proj");
+    require_linear_weight(q, "q_proj", Q, C, dtype);
+    require_linear_weight(k, "k_proj", KV, C, dtype);
+    require_linear_weight(v, "v_proj", KV, C, dtype);
 
     AttentionWeights w;
-    w.qkv_proj = concat_rows({q, k, v});
-    w.o_proj = load(prefix + "o_proj.weight");
+    w.qkv_proj = concat_linear_rows({q, k, v});
+    w.o_proj = load_linear(prefix + "o_proj");
     if (config.qk_norm) {
         w.qk_norm = QKNormWeights{
-            load(prefix + "q_norm.weight"),
-            load(prefix + "k_norm.weight"),
+            load_dense(prefix + "q_norm.weight"),
+            load_dense(prefix + "k_norm.weight"),
         };
     }
     return w;
 }
 
-template <typename Loader>
-MLPWeights load_mlp_weights(const Loader& load, const std::string& prefix,
+template <typename LinearLoader>
+MLPWeights load_mlp_weights(const LinearLoader& load_linear, const std::string& prefix,
                             const ModelConfig& config, DType dtype) {
     const int64_t C = config.hidden_size;
     const int64_t I = config.intermediate_size;
 
-    Tensor gate = load(prefix + "gate_proj.weight");
-    Tensor up = load(prefix + "up_proj.weight");
-    require_weight(gate, "gate_proj", {I, C}, dtype);
-    require_weight(up, "up_proj", {I, C}, dtype);
+    LinearWeight gate = load_linear(prefix + "gate_proj");
+    LinearWeight up = load_linear(prefix + "up_proj");
+    require_linear_weight(gate, "gate_proj", I, C, dtype);
+    require_linear_weight(up, "up_proj", I, C, dtype);
 
     MLPWeights w;
-    w.gate_up_proj = concat_rows({gate, up});
-    w.down_proj = load(prefix + "down_proj.weight");
+    w.gate_up_proj = concat_linear_rows({gate, up});
+    w.down_proj = load_linear(prefix + "down_proj");
     return w;
 }
 
@@ -99,13 +132,22 @@ Model load_model(const std::filesystem::path& dir, std::optional<DType> dtype) {
 
     SafetensorsCheckpoint file(dir);
 
-    const auto load = [&](const std::string& name) {
-        Tensor t = file.load(name);
-        return dtype ? t.to(*dtype) : t;
-    };
+    Tensor embed = file.load("model.embed_tokens.weight");
+    require_floating(embed, "embed_tokens");
+    const DType weight_dtype = dtype.value_or(embed.dtype());
+    if (!is_float_dtype(weight_dtype)) {
+        throw std::invalid_argument("model dtype must be floating-point");
+    }
+    embed = embed.to(weight_dtype);
 
-    Tensor embed = load("model.embed_tokens.weight");
-    const DType weight_dtype = embed.dtype();
+    const auto load_dense = [&](const std::string& name) {
+        Tensor t = file.load(name);
+        require_floating(t, name.c_str());
+        return t.to(weight_dtype);
+    };
+    const auto load_linear = [&](const std::string& prefix) {
+        return load_linear_weight(file, prefix, checkpoint.gptq, weight_dtype);
+    };
 
     std::vector<TransformerBlockWeights> layers;
     layers.reserve(static_cast<size_t>(config.num_hidden_layers));
@@ -114,19 +156,21 @@ Model load_model(const std::filesystem::path& dir, std::optional<DType> dtype) {
         const std::string p = "model.layers." + std::to_string(i) + ".";
 
         TransformerBlockWeights w;
-        w.input_layernorm = load(p + "input_layernorm.weight");
-        w.attention = load_attention_weights(load, p + "self_attn.", config, weight_dtype);
-        w.post_attention_layernorm = load(p + "post_attention_layernorm.weight");
+        w.input_layernorm = load_dense(p + "input_layernorm.weight");
+        w.attention =
+            load_attention_weights(load_dense, load_linear, p + "self_attn.", config, weight_dtype);
+        w.post_attention_layernorm = load_dense(p + "post_attention_layernorm.weight");
         if (config.moe) {
-            w.mlp = load_moe_weights(load, p + "mlp.", config, weight_dtype);
+            w.mlp = load_moe_weights(load_dense, p + "mlp.", config, weight_dtype);
         } else {
-            w.mlp = load_mlp_weights(load, p + "mlp.", config, weight_dtype);
+            w.mlp = load_mlp_weights(load_linear, p + "mlp.", config, weight_dtype);
         }
         layers.push_back(std::move(w));
     }
 
-    Tensor norm = load("model.norm.weight");
-    Tensor lm_head = checkpoint.tie_word_embeddings ? embed : load("lm_head.weight");
+    Tensor norm = load_dense("model.norm.weight");
+    LinearWeight lm_head =
+        checkpoint.tie_word_embeddings ? LinearWeight{embed} : load_linear("lm_head");
 
     return Model(config, std::move(embed), std::move(layers), std::move(norm), std::move(lm_head));
 }

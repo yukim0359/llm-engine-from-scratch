@@ -117,6 +117,7 @@ TEST(ConfigLoaderTest, LoadTinyLlamaLike) {
     EXPECT_EQ(ckpt.model.max_position_embeddings, 2048);
     EXPECT_FALSE(ckpt.model.qk_norm);
     EXPECT_FALSE(ckpt.tie_word_embeddings);
+    EXPECT_FALSE(ckpt.gptq.has_value());
     fs::remove(path);
 }
 
@@ -359,5 +360,149 @@ TEST(ConfigLoaderTest, GenerationConfigOverridesEos) {
 
     apply_generation_config(config, dir / "missing_generation_config.json");
     EXPECT_EQ(config.eos_token_ids, (std::vector<int32_t>{7}));
+    fs::remove_all(dir);
+}
+
+nlohmann::json valid_gptq_json(const std::string& format = "gptq") {
+    return {
+        {"bits", 4},
+        {"group_size", 128},
+        {"desc_act", false},
+        {"sym", true},
+        {"quant_method", "gptq"},
+        {"checkpoint_format", format},
+        {"pack_dtype", "int32"},
+    };
+}
+
+fs::path write_config_dir(const std::string& name, const nlohmann::json& config,
+                          const nlohmann::json* quantize = nullptr,
+                          const nlohmann::json* legacy = nullptr) {
+    const fs::path dir = fs::temp_directory_path() / name;
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    {
+        std::ofstream out(dir / "config.json");
+        out << config.dump(2);
+    }
+    if (quantize != nullptr) {
+        std::ofstream out(dir / "quantize_config.json");
+        out << quantize->dump(2);
+    }
+    if (legacy != nullptr) {
+        std::ofstream out(dir / "quant_config.json");
+        out << legacy->dump(2);
+    }
+    return dir;
+}
+
+TEST(ConfigLoaderTest, LoadGptqV1) {
+    auto j = valid_qwen3_config();
+    j["quantization_config"] = valid_gptq_json();
+    const fs::path dir = write_config_dir("cfg_gptq_v1", j);
+    const CheckpointConfig ckpt = load_config(dir / "config.json");
+    ASSERT_TRUE(ckpt.gptq.has_value());
+    EXPECT_EQ(ckpt.gptq->group_size, 128);
+    EXPECT_EQ(ckpt.gptq->format, GPTQFormat::V1);
+    fs::remove_all(dir);
+}
+
+TEST(ConfigLoaderTest, LoadGptqV2) {
+    auto j = valid_qwen3_config();
+    j["quantization_config"] = valid_gptq_json("gptq_v2");
+    const fs::path dir = write_config_dir("cfg_gptq_v2", j);
+    const CheckpointConfig ckpt = load_config(dir / "config.json");
+    ASSERT_TRUE(ckpt.gptq.has_value());
+    EXPECT_EQ(ckpt.gptq->format, GPTQFormat::V2);
+    fs::remove_all(dir);
+}
+
+TEST(ConfigLoaderTest, LoadGptqFromSidecar) {
+    const nlohmann::json quant = valid_gptq_json();
+    const fs::path quantize_only =
+        write_config_dir("cfg_gptq_sidecar", valid_qwen3_config(), &quant);
+    EXPECT_EQ(load_config(quantize_only / "config.json").gptq->format, GPTQFormat::V1);
+    fs::remove_all(quantize_only);
+
+    const fs::path legacy_only =
+        write_config_dir("cfg_gptq_legacy", valid_qwen3_config(), nullptr, &quant);
+    EXPECT_EQ(load_config(legacy_only / "config.json").gptq->format, GPTQFormat::V1);
+    fs::remove_all(legacy_only);
+}
+
+TEST(ConfigLoaderTest, GptqConfigsMustMatch) {
+    auto j = valid_qwen3_config();
+    const nlohmann::json quant = valid_gptq_json();
+    j["quantization_config"] = quant;
+    const fs::path dir = write_config_dir("cfg_gptq_match", j, &quant);
+    EXPECT_EQ(load_config(dir / "config.json").gptq->format, GPTQFormat::V1);
+    fs::remove_all(dir);
+
+    j["quantization_config"] = valid_gptq_json("gptq_v2");
+    const fs::path mismatch = write_config_dir("cfg_gptq_mismatch", j, &quant);
+    EXPECT_THROW(load_config(mismatch / "config.json"), std::invalid_argument);
+    fs::remove_all(mismatch);
+}
+
+TEST(ConfigLoaderTest, RejectsUnsupportedGptq) {
+    const auto reject = [](nlohmann::json quant, const std::string& name) {
+        auto j = valid_qwen3_config();
+        j["quantization_config"] = std::move(quant);
+        const fs::path dir = write_config_dir(name, j);
+        EXPECT_THROW(load_config(dir / "config.json"), std::invalid_argument);
+        fs::remove_all(dir);
+    };
+    {
+        auto quant = valid_gptq_json();
+        quant["bits"] = 8;
+        reject(quant, "cfg_gptq_bits");
+    }
+    {
+        auto quant = valid_gptq_json();
+        quant["group_size"] = 64;
+        reject(quant, "cfg_gptq_group");
+    }
+    {
+        auto quant = valid_gptq_json();
+        quant["desc_act"] = true;
+        reject(quant, "cfg_gptq_act");
+    }
+    {
+        auto quant = valid_gptq_json();
+        quant["sym"] = false;
+        reject(quant, "cfg_gptq_sym");
+    }
+    {
+        auto quant = valid_gptq_json();
+        quant["quant_method"] = "awq";
+        reject(quant, "cfg_gptq_method");
+    }
+    {
+        auto quant = valid_gptq_json();
+        quant["checkpoint_format"] = "marlin";
+        reject(quant, "cfg_gptq_format");
+    }
+    {
+        auto quant = valid_gptq_json();
+        quant["pack_dtype"] = "int8";
+        reject(quant, "cfg_gptq_pack");
+    }
+    {
+        auto quant = valid_gptq_json();
+        quant["dynamic"] = {{"model.layers.0.self_attn.q_proj", {{"bits", 8}}}};
+        reject(quant, "cfg_gptq_dynamic");
+    }
+    {
+        auto quant = valid_gptq_json();
+        quant["hyb_act"] = true;
+        reject(quant, "cfg_gptq_hyb");
+    }
+}
+
+TEST(ConfigLoaderTest, RejectsQuantizedMoe) {
+    auto j = valid_qwen3_moe_config();
+    j["quantization_config"] = valid_gptq_json();
+    const fs::path dir = write_config_dir("cfg_gptq_moe", j);
+    EXPECT_THROW(load_config(dir / "config.json"), std::invalid_argument);
     fs::remove_all(dir);
 }
