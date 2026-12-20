@@ -251,7 +251,8 @@ void run_decode_attention_case(int64_t Sk, int64_t Hq, int64_t Hkv, int64_t D, u
 }
 
 TEST(DecodeAttentionTest, Shapes) {
-    // Short: single-CTA path. Around 256/512: FlashDecoding split boundaries (chunk=256).
+    // Short: single-CTA path. Around 256/512: FlashDecoding split boundaries.
+    // B=1, Hq=32, Hkv=8, D=128, BF16 follows the tuned Auto policy.
     const std::vector<int64_t> seq_lens = {1, 7, 8, 9, 128, 255, 256, 257, 512, 1024};
 
     for (int64_t Sk : seq_lens) {

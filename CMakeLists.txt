@@ -134,6 +134,9 @@ target_link_libraries(profile_generation PRIVATE engine)
 add_executable(profile_batch_generation benchmarks/profile_batch_generation.cpp)
 target_link_libraries(profile_batch_generation PRIVATE engine)
 
+add_executable(benchmark_decode_attention benchmarks/benchmark_decode_attention.cpp)
+target_link_libraries(benchmark_decode_attention PRIVATE engine)
+
 include(CTest)
 if(BUILD_TESTING)
   add_subdirectory(tests)
