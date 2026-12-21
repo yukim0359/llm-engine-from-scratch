@@ -7,6 +7,7 @@
 #include "llm/core/dtype_dispatch.hpp"
 #include "llm/core/profiler.hpp"
 #include "llm/cuda/cuda_utils.cuh"
+#include "llm/cuda/int4_utils.cuh"
 #include "llm/ops/op_checks.hpp"
 #include "llm/ops/ops.hpp"
 
@@ -17,11 +18,6 @@ namespace {
 constexpr int kBlockSize = 256;
 constexpr int kValuesPerWord = static_cast<int>(kInt4ValuesPerWord);
 constexpr int kWordsPerGroup = static_cast<int>(kInt4SupportedGroupSize / kValuesPerWord);
-
-__device__ int unpack_int4(uint32_t packed, int lane) {
-    const int q = static_cast<int>((packed >> static_cast<unsigned>(4 * lane)) & 0xfu);
-    return q >= 8 ? q - 16 : q;
-}
 
 template <typename T>
 __device__ __forceinline__ uint16_t bits16(T value) {
@@ -35,8 +31,8 @@ __device__ __forceinline__ uint16_t bits16(T value) {
 
 template <typename T>
 __device__ __forceinline__ uint32_t dequantize_pair(uint32_t word, int lane, float scale) {
-    const T lo = static_cast<T>(scale * static_cast<float>(unpack_int4(word, lane)));
-    const T hi = static_cast<T>(scale * static_cast<float>(unpack_int4(word, lane + 1)));
+    const T lo = static_cast<T>(scale * static_cast<float>(cuda::unpack_int4(word, lane)));
+    const T hi = static_cast<T>(scale * static_cast<float>(cuda::unpack_int4(word, lane + 1)));
     return static_cast<uint32_t>(bits16(lo)) | (static_cast<uint32_t>(bits16(hi)) << 16);
 }
 
@@ -58,7 +54,8 @@ __global__ void dequantize_int4_kernel(const int32_t* __restrict__ packed,
         } else {
 #pragma unroll
             for (int lane = 0; lane < kValuesPerWord; ++lane) {
-                dst[lane] = static_cast<TOut>(scale * static_cast<float>(unpack_int4(word, lane)));
+                dst[lane] =
+                    static_cast<TOut>(scale * static_cast<float>(cuda::unpack_int4(word, lane)));
             }
         }
     }

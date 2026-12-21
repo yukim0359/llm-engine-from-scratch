@@ -15,6 +15,7 @@
 
 namespace {
 
+template <typename Scale = __half>
 Int4Weight make_int4(int64_t rows, int64_t cols, uint32_t seed) {
     EXPECT_EQ(cols % 128, 0);
     const int64_t packs = cols / 8;
@@ -31,9 +32,9 @@ Int4Weight make_int4(int64_t rows, int64_t cols, uint32_t seed) {
         }
         word = static_cast<int32_t>(bits);
     }
-    std::vector<__half> scales(static_cast<size_t>(rows * groups));
-    for (__half& scale : scales) {
-        scale = from_f32<__half>(scale_dist(rng));
+    std::vector<Scale> scales(static_cast<size_t>(rows * groups));
+    for (Scale& scale : scales) {
+        scale = from_f32<Scale>(scale_dist(rng));
     }
 
     Int4Weight weight;
@@ -54,6 +55,59 @@ void expect_same(const Tensor& actual, const Tensor& expected) {
     for (size_t i = 0; i < a.size(); ++i) {
         const float ref = to_f32(e[i]);
         EXPECT_NEAR(to_f32(a[i]), ref, tol.atol + tol.rtol * std::abs(ref)) << "index = " << i;
+    }
+}
+
+template <typename T>
+void expect_int4_linear(const Tensor& x, const Int4Weight& weight, const Tensor* bias = nullptr) {
+    const Tensor dense = dequantize_int4(weight, x.dtype());
+    expect_same<T>(linear(x, weight, bias), linear(x, dense, bias));
+}
+
+int host_unpack_int4(uint32_t packed, int lane) {
+    const int q = static_cast<int>((packed >> static_cast<unsigned>(4 * lane)) & 0xfu);
+    return q >= 8 ? q - 16 : q;
+}
+
+// GEMV applies the group scale after the integer dot product.
+template <typename T, typename Scale>
+void expect_int4_gemv(const Tensor& x, const Int4Weight& weight, const Tensor* bias = nullptr) {
+    const Tensor actual = linear(x, weight, bias);
+    const int64_t N = weight.packed.size(0);
+    const int64_t packs = weight.packed.size(1);
+    const int64_t groups = packs / 16;
+    const int64_t K = packs * 8;
+    const auto xv = x.to_host<T>();
+    const auto words = weight.packed.to_host<int32_t>();
+    const auto scales = weight.scales.to_host<Scale>();
+    ASSERT_EQ(actual.numel(), static_cast<size_t>(N));
+    ASSERT_EQ(xv.size() % static_cast<size_t>(K), 0u);
+    const T* row = xv.data() + xv.size() - static_cast<size_t>(K);
+    std::vector<T> bias_h;
+    if (bias != nullptr) {
+        bias_h = bias->to_host<T>();
+    }
+
+    const auto got = actual.to_host<T>();
+    const Tolerance tol = tolerances(actual.dtype());
+    for (int64_t n = 0; n < N; ++n) {
+        float acc = 0.f;
+        for (int64_t p = 0; p < packs; ++p) {
+            const uint32_t word = static_cast<uint32_t>(words[static_cast<size_t>(n * packs + p)]);
+            const float scale = to_f32(scales[static_cast<size_t>(n * groups + p / 16)]);
+            float partial = 0.f;
+            for (int i = 0; i < 8; ++i) {
+                partial += static_cast<float>(host_unpack_int4(word, i)) *
+                           to_f32(row[static_cast<size_t>(p * 8 + i)]);
+            }
+            acc += scale * partial;
+        }
+        if (bias != nullptr) {
+            acc += to_f32(bias_h[static_cast<size_t>(n)]);
+        }
+        const float ref = to_f32(from_f32<T>(acc));
+        EXPECT_NEAR(to_f32(got[static_cast<size_t>(n)]), ref, tol.atol + tol.rtol * std::abs(ref))
+            << "row = " << n;
     }
 }
 
@@ -95,6 +149,79 @@ TEST(LinearWeightTest, Int4BF16) {
     const Tensor dense = dequantize_int4(weight, DType::BF16);
 
     expect_same<__nv_bfloat16>(linear(x, weight), linear(x, dense));
+}
+
+TEST(LinearWeightTest, Int4GemvFp16) {
+    Tensor x = rand_weight<__half>({1, 128}, 30);
+    expect_int4_gemv<__half, __half>(x, make_int4(8, 128, 31));
+}
+
+TEST(LinearWeightTest, Int4GemvBf16) {
+    Tensor x = rand_weight<__nv_bfloat16>({1, 128}, 32);
+    expect_int4_gemv<__nv_bfloat16, __nv_bfloat16>(x, make_int4<__nv_bfloat16>(8, 128, 33));
+}
+
+TEST(LinearWeightTest, Int4GemvFp16ScaleBf16Activation) {
+    Tensor x = rand_weight<__nv_bfloat16>({1, 128}, 34);
+    expect_int4_gemv<__nv_bfloat16, __half>(x, make_int4<__half>(8, 128, 35));
+}
+
+TEST(LinearWeightTest, Int4GemvMultipleGroups) {
+    constexpr int64_t K = 384;
+    Tensor x = rand_weight<__half>({1, K}, 36);
+    expect_int4_gemv<__half, __half>(x, make_int4(4, K, 37));
+}
+
+TEST(LinearWeightTest, Int4GemvPartialBlock) {
+    Tensor x = rand_weight<__half>({1, 128}, 38);
+    expect_int4_gemv<__half, __half>(x, make_int4(9, 128, 39));
+}
+
+TEST(LinearWeightTest, Int4GemvBias) {
+    Tensor x = rand_weight<__half>({1, 128}, 40);
+    Tensor bias = rand_weight<__half>({8}, 41);
+    expect_int4_gemv<__half, __half>(x, make_int4(8, 128, 42), &bias);
+}
+
+TEST(LinearWeightTest, Int4GemvRank3) {
+    Tensor x = rand_weight<__half>({1, 1, 128}, 43);
+    expect_int4_gemv<__half, __half>(x, make_int4(8, 128, 44));
+}
+
+TEST(LinearWeightTest, Int4GemvDecodesEveryCodeInOrder) {
+    constexpr int64_t K = 128;
+    std::vector<int32_t> packed(K / 8, 0);
+    uint32_t low = 0;
+    uint32_t high = 0;
+    for (int lane = 0; lane < 8; ++lane) {
+        low |= static_cast<uint32_t>(lane) << (4 * lane);
+        high |= static_cast<uint32_t>(8 + lane) << (4 * lane);
+    }
+    packed[0] = static_cast<int32_t>(low);
+    packed[1] = static_cast<int32_t>(high);
+
+    Int4Weight weight;
+    weight.packed = Tensor::from_host({1, K / 8}, packed, Device::Cuda);
+    weight.scales =
+        Tensor::from_host({1, 1}, std::vector<__half>{from_f32<__half>(1.f)}, Device::Cuda);
+    weight.group_size = 128;
+
+    std::vector<__half> x_fp16(K, from_f32<__half>(0.f));
+    std::vector<__nv_bfloat16> x_bf16(K, from_f32<__nv_bfloat16>(0.f));
+    for (int i = 0; i < 16; ++i) {
+        x_fp16[static_cast<size_t>(i)] = from_f32<__half>(static_cast<float>(i + 1));
+        x_bf16[static_cast<size_t>(i)] = from_f32<__nv_bfloat16>(static_cast<float>(i + 1));
+    }
+    expect_int4_gemv<__half, __half>(Tensor::from_host({1, K}, x_fp16, Device::Cuda), weight);
+    expect_int4_gemv<__nv_bfloat16, __half>(Tensor::from_host({1, K}, x_bf16, Device::Cuda),
+                                            weight);
+}
+
+TEST(LinearWeightTest, Int4FallsBackWhenMGreaterThanOne) {
+    Tensor prefill = rand_weight<__half>({1, 4, 128}, 45);
+    expect_int4_linear<__half>(prefill, make_int4(8, 128, 46));
+    Tensor batched = rand_weight<__half>({8, 1, 128}, 47);
+    expect_int4_linear<__half>(batched, make_int4(8, 128, 48));
 }
 
 TEST(LinearWeightTest, WrongShape) {
