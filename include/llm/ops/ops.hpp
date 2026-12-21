@@ -107,6 +107,11 @@ RoutingResult moe_route(const Tensor& logits, int64_t top_k, bool normalize);
 // All expert indices must be in [0, E). Index bounds are not checked.
 Tensor indexed_linear(const Tensor& x, const Tensor& weights, const Tensor& indices);
 
+// INT4 weights[E, N, C/8] with scales[E, N, C/128]. FP16/BF16 x only.
+// One warp owns one assignment's output feature and reads that expert on device.
+// Rank-2 x is broadcast across K. Index bounds are not checked.
+Tensor indexed_linear(const Tensor& x, const Int4Weight& weights, const Tensor& indices);
+
 // Packs token rows by expert.
 // x[M, C], expert_ids[M, K] INT32 -> packed_x[M*K, C].
 // expert_offsets[E+1] is the exclusive prefix sum of per-expert counts.

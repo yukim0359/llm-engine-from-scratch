@@ -75,6 +75,7 @@ add_library(engine
   src/ops/argmax.cu
   src/ops/moe_route.cu
   src/ops/indexed_linear.cu
+  src/ops/indexed_linear_int4.cu
   src/ops/moe_dispatch.cu
   src/ops/grouped_linear.cu
   src/ops/moe_combine.cu
